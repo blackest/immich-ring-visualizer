@@ -273,6 +273,46 @@ def parse_notes_ng(notes: str, count: int) -> tuple:
     return by_picture, (ending or " ".join(extra)).strip()
 
 
+IDLE_S = 300               # a server started for a describe stays up this long for follow-up questions
+ASK_WIDTH = 640
+ASK_MAX_PICTURES = 8
+ASK_HISTORY_TURNS = 6
+_held = {"proc": None, "timer": None}
+
+
+def release_server_ng(proc) -> None:
+    """Give back the server after a call. One this module started is kept for IDLE_S seconds after its latest use
+    (so follow-up questions do not wait for a restart), then stopped; one that was already running is left alone."""
+    with _held_lock:
+        if proc is not None:
+            _held["proc"] = proc
+        if _held["proc"] is None:
+            return
+        if _held["timer"] is not None:
+            _held["timer"].cancel()
+        _held["timer"] = threading.Timer(IDLE_S, drop_held_server_ng)
+        _held["timer"].daemon = True
+        _held["timer"].start()
+
+
+def drop_held_server_ng() -> None:
+    """Stop the kept-alive server now (idle timeout, or a render is about to need the memory)."""
+    with _held_lock:
+        if _held["timer"] is not None:
+            _held["timer"].cancel()
+        stop_server_ng(_held["proc"])
+        _held["proc"] = _held["timer"] = None
+
+
+_held_lock = threading.Lock()
+
+
+def sample_ng(clip) -> tuple:
+    """(frame count, the frame numbers the strip shows) for a clip: the same pictures every time."""
+    count = stitch.probe_frames_ng(clip)
+    return count, indices_ng(count, max(MIN_FRAMES, min(MAX_FRAMES, round(count / FPS * SAMPLE_FPS))))
+
+
 def describe_clip_ng(job_id: str, window: int = None) -> dict:
     """What the model literally sees in a finished clip, frame by frame, WITHOUT being told the prompt and WITHOUT
     any verdict: each row is a thumbnail and its note, for the person to read. (The judging steps over-called
@@ -280,23 +320,95 @@ def describe_clip_ng(job_id: str, window: int = None) -> dict:
     clip, prompt, label = target_ng(job_id, window)
     if h3_jobs.busy_ng() is not None:
         raise GpuBusy("a render is running; describe the clip when it has finished (both need the GPU memory)")
-    count = stitch.probe_frames_ng(clip)
+    count, numbers = sample_ng(clip)
     seconds = count / FPS
-    numbers = indices_ng(count, max(MIN_FRAMES, min(MAX_FRAMES, round(seconds * SAMPLE_FPS))))
     base = configNG.get_qwen_review_base_url()
     with _lock:
         proc = start_server_ng(base)
         try:
             notes, _ = describe_ng(base, clip, numbers, REVIEW_WIDTH)
         finally:
-            if proc is not None:
-                stop_server_ng(proc)
+            release_server_ng(proc)
     by_picture, ending = parse_notes_ng(notes, len(numbers))
     thumbs = frames_ng(clip, numbers, THUMB_WIDTH)
     rows = [{"n": i + 1, "t": round(numbers[i] / FPS, 1), "note": by_picture.get(i + 1, ""),
              "jpeg": base64.b64encode(thumbs[i]).decode()} for i in range(min(len(numbers), len(thumbs)))]
     return {"target": label, "seconds": round(seconds, 1), "rows": rows, "ending": ending,
             "raw": notes if not by_picture else "", "prompt": visual_part_ng(prompt)}
+
+
+ASK_SYSTEM = """You answer a person's questions about a few frames from one video. Answer ONLY from what is visible in the pictures; \
+the pictures are numbered and timed, and you cite them ("in picture 3 (0.9 s) ..."). Be literal about positions and what supports \
+people and objects. If something cannot be seen, or the pictures do not settle the question, say so plainly instead of guessing. \
+You are not told what the video was meant to show; if the person tells you, treat it as their intention, not as something visible. \
+If the person disagrees with you, look again before answering and change your answer only if the pictures support it."""
+
+_PICTURES = re.compile(r"pictures?\s+(\d+)(?:\s*(?:to|-|and|through)\s*(\d+))?", re.I)
+_SECONDS = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds)\b", re.I)
+
+
+def pick_pictures_ng(question: str, numbers: list, count: int) -> list:
+    """Frame numbers to show for a question. Pictures or times it names (with the one either side), else the whole
+    strip. Named pictures are looked at from the full clip, so a time between two strip pictures is honoured."""
+    want = set()
+    for a, b in _PICTURES.findall(question or ""):
+        lo, hi = int(a), int(b or a)
+        for k in range(max(1, min(lo, hi) - 1), min(len(numbers), max(lo, hi) + 1) + 1):
+            want.add(numbers[k - 1])
+    for sec in _SECONDS.findall(question or ""):
+        centre = round(float(sec) * FPS)
+        want.update(n for n in (centre - 4, centre, centre + 4) if 0 <= n < count)
+    if not want:
+        return list(numbers)
+    picked = sorted(want)
+    if len(picked) > ASK_MAX_PICTURES:
+        picked = [picked[i] for i in indices_ng(len(picked), ASK_MAX_PICTURES)]
+    return picked
+
+
+def labels_ng(numbers, strip) -> list:
+    """How each shown frame is named to the model and the person: its strip picture number when it is one of the
+    strip's frames (so 'picture 13' means the same thing in the strip, the question and the answer), else its time."""
+    return [(strip.index(n) + 1 if n in strip else None) for n in numbers]
+
+
+def _shown(numbers, labels) -> str:
+    return ", ".join((f"picture {k} = {n / FPS:.1f} s" if k else f"the frame at {n / FPS:.1f} s") for n, k in zip(numbers, labels))
+
+
+def _transcript(history) -> str:
+    turns = [h for h in (history or []) if isinstance(h, dict) and h.get("q") and h.get("a")][-ASK_HISTORY_TURNS:]
+    return "".join(f"Person: {str(h['q'])[:600]}\nYou: {str(h['a'])[:1200]}\n\n" for h in turns)
+
+
+def ask_clip_ng(job_id: str, question: str, window: int = None, history=None) -> dict:
+    """Answer a person's question about a finished clip from its frames (no prompt is given to the model, and no
+    verdict is asked of it). Frames the person names are shown larger; otherwise the whole strip. Returns the
+    answer and the pictures it was shown, so the answer can be checked by eye. The server is kept for IDLE_S after."""
+    question = (question or "").strip()
+    if not question:
+        raise ValueError("ask something about the clip")
+    clip, _, label = target_ng(job_id, window)
+    if h3_jobs.busy_ng() is not None:
+        drop_held_server_ng()
+        raise GpuBusy("a render is running; ask about the clip when it has finished (both need the GPU memory)")
+    count, strip = sample_ng(clip)
+    numbers = pick_pictures_ng(question, strip, count)
+    labels = labels_ng(numbers, strip)
+    base = configNG.get_qwen_review_base_url()
+    with _lock:
+        proc = start_server_ng(base)
+        try:
+            jpegs = frames_ng(clip, numbers, ASK_WIDTH if len(numbers) <= ASK_MAX_PICTURES else REVIEW_WIDTH)
+            answer = ask_ng(base, ASK_SYSTEM,
+                            f"{len(jpegs)} frames from one video, in time order ({_shown(numbers, labels)}). Refer to them by those names.\n\n"
+                            f"{_transcript(history)}Person: {question}", jpegs, max_tokens=900)
+        finally:
+            release_server_ng(proc)
+    thumbs = frames_ng(clip, numbers, THUMB_WIDTH)
+    return {"target": label, "answer": answer.strip(),
+            "pictures": [{"n": labels[i], "t": round(numbers[i] / FPS, 1), "jpeg": base64.b64encode(thumbs[i]).decode()}
+                         for i in range(min(len(numbers), len(thumbs)))]}
 
 
 def check_clip_ng(job_id: str, window: int = None) -> dict:

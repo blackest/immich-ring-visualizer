@@ -102,6 +102,65 @@ class Describe(unittest.TestCase):
         self.assertFalse({"beats", "rewrite", "failed_confirmed"} & set(res))
 
 
+class Ask(unittest.TestCase):
+    STRIP = [0, 8, 16, 24, 32, 40, 48, 56, 64, 72]            # picture n is frame STRIP[n-1]
+
+    def test_named_pictures_get_their_neighbours(self):
+        self.assertEqual(cc.pick_pictures_ng("what is under her in pictures 4 to 5?", self.STRIP, 100), [16, 24, 32, 40])
+
+    def test_named_second_picks_frames_around_it(self):
+        got = cc.pick_pictures_ng("is she on the sill at 1.0 s?", self.STRIP, 100)
+        self.assertEqual(got, [20, 24, 28])
+
+    def test_no_reference_means_the_whole_strip_and_many_are_thinned(self):
+        self.assertEqual(cc.pick_pictures_ng("how does it end?", self.STRIP, 100), self.STRIP)
+        got = cc.pick_pictures_ng("pictures 1 to 10", self.STRIP, 100)
+        self.assertLessEqual(len(got), cc.ASK_MAX_PICTURES)
+
+    def run_ask(self, question, history=None, busy=None):
+        with mock.patch.object(cc, "target_ng", return_value=("/x/clip.mp4", PROMPT, "the clip")), \
+                mock.patch.object(cc.h3_jobs, "busy_ng", return_value=busy), \
+                mock.patch.object(cc.stitch, "probe_frames_ng", return_value=124), \
+                mock.patch.object(cc, "frames_ng", side_effect=lambda clip, numbers, width: [b"jpg"] * len(numbers)), \
+                mock.patch.object(cc, "start_server_ng", return_value=None), \
+                mock.patch.object(cc, "ask_ng", return_value="  Picture 2 shows her on the sill. ") as ask, \
+                mock.patch.object(cc.configNG, "get_qwen_review_base_url", return_value="http://q"):
+            return cc.ask_clip_ng("job1", question, None, history), ask
+
+    def test_answer_comes_back_with_the_pictures_it_was_shown(self):
+        res, _ = self.run_ask("what is she standing on in pictures 3 to 4?")
+        self.assertEqual(res["answer"], "Picture 2 shows her on the sill.")
+        self.assertEqual(len(res["pictures"]), 4)
+
+    def test_pictures_keep_their_strip_numbers(self):
+        self.assertEqual(cc.labels_ng([16, 20, 24], self.STRIP), [3, None, 4])
+        self.assertEqual(cc._shown([16, 20], [3, None]), "picture 3 = 0.7 s, the frame at 0.8 s")
+
+    def test_history_is_sent_as_text_and_the_prompt_never_is(self):
+        _, ask = self.run_ask("and now?", history=[{"q": "first?", "a": "she stands"}, {"q": "", "a": "skipped"}])
+        text = ask.call_args.args[2]
+        self.assertIn("Person: first?", text)
+        self.assertIn("You: she stands", text)
+        self.assertNotIn("skipped", text)
+        self.assertNotIn("fire escape", text)
+
+    def test_empty_question_and_busy_gpu_are_refused(self):
+        with self.assertRaises(ValueError):
+            self.run_ask("  ")
+        with self.assertRaises(cc.GpuBusy):
+            self.run_ask("hi", busy=object())
+
+    def test_server_this_module_started_is_kept_then_dropped(self):
+        proc = object()
+        with mock.patch.object(cc, "stop_server_ng") as stop:
+            cc.release_server_ng(proc)
+            self.assertIs(cc._held["proc"], proc)
+            stop.assert_not_called()
+            cc.drop_held_server_ng()
+            stop.assert_called_once_with(proc)
+        self.assertIsNone(cc._held["proc"])
+
+
 class Flow(unittest.TestCase):
     """check_clip_ng with every outside thing replaced."""
 

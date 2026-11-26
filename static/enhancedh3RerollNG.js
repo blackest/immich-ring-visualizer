@@ -100,14 +100,14 @@
         btn.disabled = false;
         out.textContent = "";
         if (!r.ok) { out.textContent = r.body.error || "Qwen could not answer."; return; }
-        showDescription(out, r.body);
+        showDescription(out, r.body, windowIndex);
       }).catch(function (e) { btn.disabled = false; out.textContent = e.message; });
     };
     wrap.appendChild(btn); wrap.appendChild(out);
     return wrap;
   }
 
-  function showDescription(out, d) {
+  function showDescription(out, d, windowIndex) {
     out.textContent = "";
     out.appendChild(el("div", "", "What the model sees in " + d.target + " (" + d.seconds + " s), not told your prompt. " +
       "It can be wrong: it has called a safe landing a fall and the reverse. Check against the pictures."));
@@ -126,12 +126,63 @@
     });
     if (d.ending) out.appendChild(el("div", "", "Ending: " + d.ending));
     if (d.raw) out.appendChild(el("div", "", d.raw));
+    out.appendChild(askBox(windowIndex));
     if (d.prompt) {
       var det = el("details");
       det.appendChild(el("summary", "", "The prompt it was made from"));
       det.appendChild(el("div", "", d.prompt));
       out.appendChild(det);
     }
+  }
+
+  // Talk back to the model about the clip: it is shown the pictures you name ("pictures 12 to 15", "at 3.5 s") or the
+  // whole strip, plus the conversation so far, and answers from what it sees. The pictures it was shown come back so
+  // an answer can be checked by eye. It is still not told the prompt: say what you meant if you want it to weigh that.
+  function askBox(windowIndex) {
+    var wrap = el("div");
+    wrap.style.cssText = "margin-top: 0.8rem";
+    wrap.appendChild(el("div", "ng-gen-label", "Ask Qwen about this clip"));
+    var log = el("div");
+    var input = el("textarea", "ng-gen-input");
+    input.rows = 2;
+    input.placeholder = "e.g. What is under her feet in pictures 12 to 15? Or: she was meant to climb onto the fire escape; does she?";
+    var go = el("button", "ng-gen-btn", "Ask");
+    go.type = "button"; go.style.width = "auto";
+    var history = [];
+    function send() {
+      var q = input.value.trim();
+      if (!q || go.disabled) return;
+      go.disabled = true;
+      var turn = el("div");
+      turn.style.cssText = "margin-top: 0.6rem";
+      turn.appendChild(el("div", "", "You: " + q));
+      var reply = el("div", "", "Qwen is looking...");
+      turn.appendChild(reply);
+      log.appendChild(turn);
+      input.value = "";
+      var body = { question: q, history: history };
+      if (windowIndex) body.window = windowIndex;
+      api(current + "/ask", "POST", body).then(function (r) {
+        go.disabled = false;
+        if (!r.ok) { reply.textContent = r.body.error || "Qwen could not answer."; return; }
+        reply.textContent = "Qwen: " + r.body.answer;
+        history.push({ q: q, a: r.body.answer });
+        var strip = el("div");
+        strip.style.cssText = "display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem";
+        r.body.pictures.forEach(function (p) {
+          var img = el("img");
+          img.src = "data:image/jpeg;base64," + p.jpeg;
+          img.style.cssText = "width: 6rem; height: auto; border-radius: 4px";
+          img.title = (p.n ? "picture " + p.n + " (" : "frame at ") + p.t + (p.n ? " s)" : " s");
+          strip.appendChild(img);
+        });
+        turn.appendChild(strip);
+      }).catch(function (e) { go.disabled = false; reply.textContent = e.message; });
+    }
+    go.onclick = send;
+    input.onkeydown = function (e) { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); };
+    wrap.appendChild(log); wrap.appendChild(input); wrap.appendChild(go);
+    return wrap;
   }
 
   function showCritique(out, c, ta) {

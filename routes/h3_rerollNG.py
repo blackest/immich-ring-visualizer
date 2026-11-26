@@ -108,6 +108,22 @@ def h3_clip_describe_ng(job_id):
         return _fail(e)
 
 
+@h3RerollNG_bp.route("/api/ng/h3/jobs/<job_id>/ask", methods=["POST"])
+def h3_clip_ask_ng(job_id):
+    """Body {question, window?, history?: [{q, a}]}: Qwen's answer about a finished clip, from its frames."""
+    body = request.get_json(silent=True) or {}
+    window = body.get("window")
+    try:
+        return jsonify(clip_check.ask_clip_ng(job_id, str(body.get("question") or ""),
+                                              int(window) if window not in (None, "") else None, body.get("history")))
+    except clip_check.GpuBusy as e:
+        return jsonify({"error": str(e)}), 409
+    except clip_check.QwenUnavailable as e:
+        return jsonify({"error": str(e)}), 503
+    except Exception as e:  # noqa: BLE001 -- _fail maps each kind to its status
+        return _fail(e)
+
+
 @h3RerollNG_bp.route("/api/ng/h3/jobs/<job_id>/check", methods=["POST"])
 def h3_clip_check_ng(job_id):
     """Body {window?}: Qwen's outcome review of a finished clip (a whole single-window film, or one window)."""
