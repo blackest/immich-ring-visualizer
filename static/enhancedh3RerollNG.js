@@ -112,14 +112,16 @@
     out.appendChild(el("div", "", "What the model sees in " + d.target + " (" + d.seconds + " s), not told your prompt. " +
       "It can be wrong: it has called a safe landing a fall and the reverse. Check against the pictures."));
     d.rows.forEach(function (row) {
-      var line = el("div", "ng-eh3-grid");
-      line.style.cssText = "align-items: flex-start; gap: 0.6rem; margin-top: 0.4rem";
+      var line = el("div");
+      line.style.cssText = "display: flex; align-items: flex-start; gap: 0.8rem; margin-top: 0.5rem; width: 100%";
       var img = el("img");
       img.src = "data:image/jpeg;base64," + row.jpeg;
-      img.style.cssText = "width: 9rem; flex: none; border-radius: 4px";
+      img.style.cssText = "width: 9rem; height: auto; flex: none; border-radius: 4px";
       img.title = row.t + " s";
       line.appendChild(img);
-      line.appendChild(el("div", "", row.t + " s: " + (row.note || "(no note for this picture)")));
+      var txt = el("div", "", row.t + " s: " + (row.note || "(no note for this picture)"));
+      txt.style.cssText = "flex: 1 1 0; min-width: 0";
+      line.appendChild(txt);
       out.appendChild(line);
     });
     if (d.ending) out.appendChild(el("div", "", "Ending: " + d.ending));
