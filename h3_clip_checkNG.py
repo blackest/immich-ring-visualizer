@@ -251,6 +251,54 @@ def describe_ng(base, clip, numbers, width, extra="") -> tuple:
     return notes, jpegs
 
 
+_PICTURE = re.compile(r"^\W*picture\s+(\d+)\b[^:]*:\s*(.*)$", re.I)
+THUMB_WIDTH = 288
+
+
+def parse_notes_ng(notes: str, count: int) -> tuple:
+    """The model's lines -> ({picture number: its line}, the 'ending' line or ''). Anything it wrote that is not a
+    numbered picture line is kept in the ending/extra text so nothing it said is hidden."""
+    by_picture, ending, extra = {}, "", []
+    for line in (notes or "").splitlines():
+        line = line.strip().lstrip("*-• ").strip()
+        if not line:
+            continue
+        m = _PICTURE.match(line)
+        if m and 1 <= int(m.group(1)) <= count:
+            by_picture[int(m.group(1))] = m.group(2).strip()
+        elif line.lower().startswith("ending"):
+            ending = line.split(":", 1)[-1].strip()
+        else:
+            extra.append(line)
+    return by_picture, (ending or " ".join(extra)).strip()
+
+
+def describe_clip_ng(job_id: str, window: int = None) -> dict:
+    """What the model literally sees in a finished clip, frame by frame, WITHOUT being told the prompt and WITHOUT
+    any verdict: each row is a thumbnail and its note, for the person to read. (The judging steps over-called
+    failures in testing; the blind description was the useful part.) Same refusals as check_clip_ng."""
+    clip, prompt, label = target_ng(job_id, window)
+    if h3_jobs.busy_ng() is not None:
+        raise GpuBusy("a render is running; describe the clip when it has finished (both need the GPU memory)")
+    count = stitch.probe_frames_ng(clip)
+    seconds = count / FPS
+    numbers = indices_ng(count, max(MIN_FRAMES, min(MAX_FRAMES, round(seconds * SAMPLE_FPS))))
+    base = configNG.get_qwen_review_base_url()
+    with _lock:
+        proc = start_server_ng(base)
+        try:
+            notes, _ = describe_ng(base, clip, numbers, REVIEW_WIDTH)
+        finally:
+            if proc is not None:
+                stop_server_ng(proc)
+    by_picture, ending = parse_notes_ng(notes, len(numbers))
+    thumbs = frames_ng(clip, numbers, THUMB_WIDTH)
+    rows = [{"n": i + 1, "t": round(numbers[i] / FPS, 1), "note": by_picture.get(i + 1, ""),
+             "jpeg": base64.b64encode(thumbs[i]).decode()} for i in range(min(len(numbers), len(thumbs)))]
+    return {"target": label, "seconds": round(seconds, 1), "rows": rows, "ending": ending,
+            "raw": notes if not by_picture else "", "prompt": visual_part_ng(prompt)}
+
+
 def check_clip_ng(job_id: str, window: int = None) -> dict:
     """Run the four steps on a finished job's clip. Raises LookupError / ValueError for a bad job or window,
     GpuBusy while a render runs, QwenUnavailable when the model cannot be reached or started."""

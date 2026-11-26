@@ -57,6 +57,51 @@ class Helpers(unittest.TestCase):
         self.assertEqual(beats[0]["frames"], [3, 5])
 
 
+class Describe(unittest.TestCase):
+    NOTES = ("picture 1 (0.0 s): a woman stands at a window, supported by the floor.\n"
+             "* Picture 2 (0.3 s): she is on the sill, gripping the frame.\n"
+             "picture 9 (3.0 s): out of range, ignored\n"
+             "ending: not visible after picture 2")
+
+    def test_parse_notes_pairs_lines_with_pictures(self):
+        by, ending = cc.parse_notes_ng(self.NOTES, 2)
+        self.assertEqual(sorted(by), [1, 2])
+        self.assertIn("gripping the frame", by[2])
+        self.assertEqual(ending, "not visible after picture 2")
+
+    def test_parse_notes_keeps_unnumbered_text_rather_than_hiding_it(self):
+        by, ending = cc.parse_notes_ng("The woman falls out of the window.", 4)
+        self.assertEqual(by, {})
+        self.assertIn("falls out", ending)
+
+    def run_describe(self, notes, busy=None):
+        with mock.patch.object(cc, "target_ng", return_value=("/x/clip.mp4", PROMPT, "the clip")), \
+                mock.patch.object(cc.h3_jobs, "busy_ng", return_value=busy), \
+                mock.patch.object(cc.stitch, "probe_frames_ng", return_value=124), \
+                mock.patch.object(cc, "frames_ng", side_effect=lambda clip, numbers, width: [b"jpg"] * len(numbers)), \
+                mock.patch.object(cc, "start_server_ng", return_value=None), \
+                mock.patch.object(cc, "ask_ng", return_value=notes) as ask, \
+                mock.patch.object(cc.configNG, "get_qwen_review_base_url", return_value="http://q"):
+            return cc.describe_clip_ng("job1"), ask
+
+    def test_describe_refuses_while_a_render_runs(self):
+        with self.assertRaises(cc.GpuBusy):
+            self.run_describe("", busy=object())
+
+    def test_describe_returns_a_row_per_frame_and_never_sends_the_prompt(self):
+        res, ask = self.run_describe(self.NOTES)
+        self.assertEqual(len(res["rows"]), 17)
+        self.assertIn("supported by the floor", res["rows"][0]["note"])
+        self.assertEqual(res["rows"][5]["note"], "")
+        self.assertIn("fire escape", res["prompt"])          # shown to the person ...
+        for call in ask.call_args_list:                       # ... but never to the model
+            self.assertNotIn("fire escape", " ".join(str(a) for a in call.args))
+
+    def test_describe_has_no_verdict_fields(self):
+        res, _ = self.run_describe(self.NOTES)
+        self.assertFalse({"beats", "rewrite", "failed_confirmed"} & set(res))
+
+
 class Flow(unittest.TestCase):
     """check_clip_ng with every outside thing replaced."""
 

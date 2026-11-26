@@ -82,6 +82,56 @@
     return wrap;
   }
 
+  // "Describe this clip": what Qwen literally sees in each frame, one line per picture, WITHOUT being told the prompt and
+  // without a verdict. The person reads the lines next to the pictures and decides. About 1-2 minutes; the model is
+  // started for the call and stopped afterwards. Nothing is changed.
+  function describeRow(windowIndex) {
+    var wrap = el("div");
+    var btn = el("button", "ng-gen-btn", "Describe this clip");
+    btn.type = "button"; btn.style.width = "auto";
+    btn.title = "Qwen looks at the frames (it is not shown your prompt) and says, picture by picture, where the character is and what is holding them up. No verdict: you compare it with what you meant.";
+    var out = el("div", "ng-gen-status");
+    out.style.cssText = "text-transform: none; letter-spacing: 0";
+    btn.onclick = function () {
+      btn.disabled = true;
+      out.textContent = "Qwen is looking at the clip (starting it can take a minute)...";
+      var body = windowIndex ? { window: windowIndex } : {};
+      api(current + "/describe", "POST", body).then(function (r) {
+        btn.disabled = false;
+        out.textContent = "";
+        if (!r.ok) { out.textContent = r.body.error || "Qwen could not answer."; return; }
+        showDescription(out, r.body);
+      }).catch(function (e) { btn.disabled = false; out.textContent = e.message; });
+    };
+    wrap.appendChild(btn); wrap.appendChild(out);
+    return wrap;
+  }
+
+  function showDescription(out, d) {
+    out.textContent = "";
+    out.appendChild(el("div", "", "What the model sees in " + d.target + " (" + d.seconds + " s), not told your prompt. " +
+      "It can be wrong: it has called a safe landing a fall and the reverse. Check against the pictures."));
+    d.rows.forEach(function (row) {
+      var line = el("div", "ng-eh3-grid");
+      line.style.cssText = "align-items: flex-start; gap: 0.6rem; margin-top: 0.4rem";
+      var img = el("img");
+      img.src = "data:image/jpeg;base64," + row.jpeg;
+      img.style.cssText = "width: 9rem; flex: none; border-radius: 4px";
+      img.title = row.t + " s";
+      line.appendChild(img);
+      line.appendChild(el("div", "", row.t + " s: " + (row.note || "(no note for this picture)")));
+      out.appendChild(line);
+    });
+    if (d.ending) out.appendChild(el("div", "", "Ending: " + d.ending));
+    if (d.raw) out.appendChild(el("div", "", d.raw));
+    if (d.prompt) {
+      var det = el("details");
+      det.appendChild(el("summary", "", "The prompt it was made from"));
+      det.appendChild(el("div", "", d.prompt));
+      out.appendChild(det);
+    }
+  }
+
   function showCritique(out, c, ta) {
     out.textContent = "";
     var add = function (cls, text) { var e = el("div", cls, text); out.appendChild(e); return e; };
@@ -142,6 +192,7 @@
     controls.appendChild(play); controls.appendChild(go);
     box.appendChild(ta); box.appendChild(controls);
     box.appendChild(gemmaRow(w, ta));
+    box.appendChild(describeRow(w.index));
     return box;
   }
 
@@ -187,13 +238,22 @@
     host.style.display = "";
   }
 
+  function drawSingle() {
+    host.textContent = "";
+    host.appendChild(el("div", "ng-gen-label", "Check this clip"));
+    host.appendChild(describeRow(null));
+    host.style.display = "";
+  }
+
   // Show the panel for a finished render; a single-window render has nothing to reroll.
   function show(jobId) {
     if (!host) return;
     current = jobId;
     api(jobId + "/windows").then(function (r) {
-      if (!r.ok) { host.style.display = "none"; return; }
-      draw(r.body);
+      if (r.ok) { draw(r.body); return; }
+      // A single-window render has nothing to reroll, but its clip can still be described.
+      if (/single window/i.test(String(r.body && r.body.error || ""))) { drawSingle(); return; }
+      host.style.display = "none";
     }).catch(function () { host.style.display = "none"; });
   }
 
