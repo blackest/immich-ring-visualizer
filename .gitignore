@@ -27,3 +27,6 @@ Claude outputs/
 .vscode/
 captioning.json
 .gitignore
+
+# MediaPipe model files (downloaded, see vendor/video_checks/README.md)
+vendor/video_checks/models/

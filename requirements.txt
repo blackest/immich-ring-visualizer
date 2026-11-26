@@ -9,3 +9,4 @@ av>=18.1.0
 Pillow
 huggingface_hub
 yt-dlp
+mediapipe  # hand/pose tracks (vendor/video_checks); install with --no-deps -- it pulls a second OpenCV otherwise; also needs absl-py sounddevice matplotlib
