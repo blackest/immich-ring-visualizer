@@ -222,6 +222,13 @@ NG_ADDRESS_SETTINGS = [
         "probe": True,
     },
     {
+        "key": "qwen_review_base_url",
+        "env": "RINGVIZ_QWEN_REVIEW_URL",
+        "default": "http://127.0.0.1:8082",
+        "label": "Qwen vision server URL",
+        "description": "The Qwen3.8-27B server (mlx_vlm.server) that the Enhanced H3 \"Check this clip\" button sends frames of a finished clip to. Same machine: it is started when needed (about 15 GB) and stopped again afterwards, unless it was already running.",
+    },
+    {
         "key": "ltx_output_preset",
         "env": "RINGVIZ_LTX_OUTPUT_PRESET",
         "default": "web",
@@ -516,6 +523,10 @@ def get_h3_library_dir():
 
 def get_gemma_review_base_url():
     return _ng_setting("gemma_review_base_url").rstrip("/")
+
+
+def get_qwen_review_base_url():
+    return _ng_setting("qwen_review_base_url").rstrip("/")
 
 
 def get_h3ir_video_base_url():

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request, send_file
 
+import h3_clip_checkNG as clip_check
 import h3_critiqueNG as critique
 import h3_rerollNG as reroll
 
@@ -90,6 +91,21 @@ def h3_version_video_ng(job_id, n):
     except Exception as e:  # noqa: BLE001
         return _fail(e)
     return send_file(path, mimetype="video/mp4") if path.is_file() else (jsonify({"error": "film missing"}), 404)
+
+
+@h3RerollNG_bp.route("/api/ng/h3/jobs/<job_id>/check", methods=["POST"])
+def h3_clip_check_ng(job_id):
+    """Body {window?}: Qwen's outcome review of a finished clip (a whole single-window film, or one window)."""
+    body = request.get_json(silent=True) or {}
+    window = body.get("window")
+    try:
+        return jsonify(clip_check.check_clip_ng(job_id, int(window) if window not in (None, "") else None))
+    except clip_check.GpuBusy as e:
+        return jsonify({"error": str(e)}), 409
+    except clip_check.QwenUnavailable as e:
+        return jsonify({"error": str(e)}), 503
+    except Exception as e:  # noqa: BLE001 -- _fail maps each kind to its status
+        return _fail(e)
 
 
 @h3RerollNG_bp.route("/api/ng/h3/jobs/<job_id>/windows/<int:n>/critique", methods=["POST"])
