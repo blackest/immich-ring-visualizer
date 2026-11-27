@@ -178,10 +178,10 @@ NG_ADDRESS_SETTINGS = [
     {
         "key": "tailscale_hostname",
         "env": "RINGVIZ_TAILSCALE_HOST",
-        "default": "macstudio-2-1.tail74ab30.ts.net",
+        "default": "macstudio.tail74ab30.ts.net",
         "label": "Tailscale hostname",
         "description": "This machine's tailnet name, used to build the Suno Vault URL.",
-        "tailscale_device": "MacStudio (2)",
+        "tailscale_device": "macstudio",
     },
     {
         "key": "comfyui_base_url",
