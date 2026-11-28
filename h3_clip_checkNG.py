@@ -277,34 +277,100 @@ IDLE_S = 300               # a server started for a describe stays up this long 
 ASK_WIDTH = 640
 ASK_MAX_PICTURES = 8
 ASK_HISTORY_TURNS = 6
-_held = {"proc": None, "timer": None}
+STATE_FILE = os.path.join(os.environ.get("TMPDIR", "/tmp"), "h3-clip-check-qwen.json")
+WATCH_EVERY_S = 60
+_state_lock = threading.Lock()
+_watch = {"thread": None}
+
+
+def _read_state():
+    try:
+        with open(STATE_FILE) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) and isinstance(data.get("pid"), int) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_state(pid: int, last_used: float) -> None:
+    try:
+        with open(STATE_FILE, "w") as f:
+            json.dump({"pid": pid, "last_used": last_used}, f)
+    except OSError:
+        pass
+
+
+def _is_ours(pid: int) -> bool:
+    """True when pid is a live mlx_vlm.server (so a recycled pid is never signalled)."""
+    try:
+        os.kill(pid, 0)
+        out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "mlx_vlm.server" in out.stdout
 
 
 def release_server_ng(proc) -> None:
-    """Give back the server after a call. One this module started is kept for IDLE_S seconds after its latest use
-    (so follow-up questions do not wait for a restart), then stopped; one that was already running is left alone."""
-    with _held_lock:
+    """Give back the server after a call. A server this module started is recorded with its last-use time and kept
+    until it has been idle IDLE_S seconds (so follow-up questions do not wait for a restart); one that was already
+    running and was not started here is left alone. The record is on disk, so an app restart does not forget it."""
+    with _state_lock:
         if proc is not None:
-            _held["proc"] = proc
-        if _held["proc"] is None:
-            return
-        if _held["timer"] is not None:
-            _held["timer"].cancel()
-        _held["timer"] = threading.Timer(IDLE_S, drop_held_server_ng)
-        _held["timer"].daemon = True
-        _held["timer"].start()
+            _write_state(proc.pid, time.time())
+        else:
+            state = _read_state()
+            if state and _is_ours(state["pid"]):
+                _write_state(state["pid"], time.time())
+    start_watchdog_ng()
+
+
+def reap_idle_server_ng(force: bool = False) -> bool:
+    """Stop the server this module started if it has been idle IDLE_S seconds (or now, with force). True if it stopped."""
+    with _state_lock:
+        state = _read_state()
+        if state is None:
+            return False
+        if not _is_ours(state["pid"]):
+            _forget()
+            return False
+        if not force and time.time() - float(state.get("last_used") or 0) < IDLE_S:
+            return False
+        try:
+            os.killpg(state["pid"], signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+        _forget()
+        return True
+
+
+def _forget() -> None:
+    try:
+        os.remove(STATE_FILE)
+    except OSError:
+        pass
 
 
 def drop_held_server_ng() -> None:
-    """Stop the kept-alive server now (idle timeout, or a render is about to need the memory)."""
-    with _held_lock:
-        if _held["timer"] is not None:
-            _held["timer"].cancel()
-        stop_server_ng(_held["proc"])
-        _held["proc"] = _held["timer"] = None
+    """Stop the kept-alive server now (a render is about to need the memory)."""
+    reap_idle_server_ng(force=True)
 
 
-_held_lock = threading.Lock()
+def _watch_loop():
+    while True:
+        time.sleep(WATCH_EVERY_S)
+        try:
+            reap_idle_server_ng()
+        except Exception:  # noqa: BLE001 -- the watch must never die
+            pass
+
+
+def start_watchdog_ng() -> None:
+    """Check once now (a server left by an earlier run of the app is stopped if it has idled out), then every minute."""
+    reap_idle_server_ng()
+    with _state_lock:
+        if _watch["thread"] is None:
+            _watch["thread"] = threading.Thread(target=_watch_loop, daemon=True, name="qwen-review-idle-watch")
+            _watch["thread"].start()
 
 
 def sample_ng(clip) -> tuple:

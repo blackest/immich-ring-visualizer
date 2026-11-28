@@ -22,6 +22,7 @@ import h3_critiqueNG as critique
 import h3_rerollNG as reroll
 
 h3RerollNG_bp = Blueprint("h3RerollNG", __name__)
+clip_check.start_watchdog_ng()      # at app start: stop a review server an earlier run left idle, then keep watching
 
 
 def _fail(e):

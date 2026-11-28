@@ -150,15 +150,46 @@ class Ask(unittest.TestCase):
         with self.assertRaises(cc.GpuBusy):
             self.run_ask("hi", busy=object())
 
-    def test_server_this_module_started_is_kept_then_dropped(self):
-        proc = object()
-        with mock.patch.object(cc, "stop_server_ng") as stop:
-            cc.release_server_ng(proc)
-            self.assertIs(cc._held["proc"], proc)
-            stop.assert_not_called()
+    def with_state(self):
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "state.json")
+        return mock.patch.object(cc, "STATE_FILE", path), mock.patch.object(cc, "start_watchdog_ng")
+
+    def test_a_server_idle_too_long_is_stopped_after_a_restart(self):
+        f, w = self.with_state()
+        with f, w, mock.patch.object(cc, "_is_ours", return_value=True), mock.patch.object(cc.os, "killpg") as kill:
+            cc._write_state(4242, cc.time.time() - cc.IDLE_S - 5)       # written by an earlier run of the app
+            self.assertTrue(cc.reap_idle_server_ng())
+            kill.assert_called_once_with(4242, cc.signal.SIGTERM)
+            self.assertIsNone(cc._read_state())
+
+    def test_a_recently_used_server_is_kept_and_use_resets_the_clock(self):
+        f, w = self.with_state()
+        with f, w, mock.patch.object(cc, "_is_ours", return_value=True), mock.patch.object(cc.os, "killpg") as kill:
+            cc._write_state(4242, cc.time.time() - cc.IDLE_S + 30)
+            self.assertFalse(cc.reap_idle_server_ng())
+            cc.release_server_ng(None)                                    # used again: clock restarts
+            self.assertGreater(cc._read_state()["last_used"], cc.time.time() - 5)
+            kill.assert_not_called()
+
+    def test_force_stops_a_busy_gpu_case_and_a_dead_or_foreign_pid_is_never_signalled(self):
+        f, w = self.with_state()
+        with f, w, mock.patch.object(cc, "_is_ours", return_value=True), mock.patch.object(cc.os, "killpg") as kill:
+            cc._write_state(4242, cc.time.time())
             cc.drop_held_server_ng()
-            stop.assert_called_once_with(proc)
-        self.assertIsNone(cc._held["proc"])
+            kill.assert_called_once()
+        with f, w, mock.patch.object(cc, "_is_ours", return_value=False), mock.patch.object(cc.os, "killpg") as kill:
+            cc._write_state(4243, 0)
+            self.assertFalse(cc.reap_idle_server_ng(force=True))
+            kill.assert_not_called()
+            self.assertIsNone(cc._read_state())
+
+    def test_a_server_we_did_not_start_has_no_record_so_is_left_alone(self):
+        f, w = self.with_state()
+        with f, w, mock.patch.object(cc.os, "killpg") as kill:
+            cc.release_server_ng(None)
+            self.assertFalse(cc.reap_idle_server_ng(force=True))
+            kill.assert_not_called()
 
 
 class Flow(unittest.TestCase):
