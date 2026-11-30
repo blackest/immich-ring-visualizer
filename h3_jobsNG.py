@@ -30,6 +30,7 @@ import h3_engineNG as h3
 import h3_flexNG as h3_flex
 import h3_ref2vaNG as h3_ref2va
 import h3_referencesNG as h3_references
+import h3_ref_rolesNG as h3_ref_roles
 import h3_job_logsNG
 from configNG import H3GEN_DIR
 
@@ -64,6 +65,7 @@ class H3JobNG:
     references: list = field(default_factory=list)  # reference_N.<ext> file names in the job dir, in order
     reference_size: str = "match"  # "max" = upstream's 2048 px picture size (several times slower)
     reference_mode: str = "ref2va"  # "faces": pictures kept in every window of a chain on the first-frame model
+    reference_roles: list = field(default_factory=list)  # one role per reference ("character", "outfit 2", ""), h3_ref_rolesNG
     adaln_blocks: str = ""  # hybrid "clean look" (model h3ref): FL2VA base + Ref2VA AdaLN on these blocks, e.g. "45-49"
     fast_vae: bool = False  # opt-in: decode the video in float16 (H3_VAE_DTYPE) instead of float32; off = the old path
     low_memory: bool = False  # opt-in: stream the DiT blocks from disk (runner --stream-dit): same output, far less memory
@@ -182,6 +184,7 @@ def _worker_loop() -> None:
                 refmods=job.refmods, chain_prompts=job.chain_prompts,
                 references=[str(job.job_dir / n) for n in job.references],
                 reference_size=job.reference_size, reference_mode=job.reference_mode,
+                reference_roles=job.reference_roles or None,
                 adaln_blocks=job.adaln_blocks,
                 fast_vae=job.fast_vae, vae_v2=job.vae_v2, low_memory=job.low_memory,
                 extend_from=str(extend_path) if job.extends else None,
@@ -236,6 +239,7 @@ def start_h3_job_ng(image_bytes: Optional[bytes], image_ext: str, prompt: str,
                      references: Optional[list] = None,
                      reference_size: str = "match",
                      reference_mode: str = h3_references.MODE_REF2VA,
+                     reference_roles: Optional[list] = None,
                      adaln_blocks: str = "",
                      fast_vae: bool = False,
                      low_memory: bool = False,
@@ -324,6 +328,14 @@ def start_h3_job_ng(image_bytes: Optional[bytes], image_ext: str, prompt: str,
         extend_from="extend" if extend_bytes is not None else None, refmods=refmods, turbo=turbo, v13=v13,
         chain_windows=h3._h3_chain_plan_ng(duration_s)[1],
         runner=h3._resolve_h3_runner_ng(h3.H3Config()) or h3.H3_RUNNER, check_files=False, mode=reference_mode)
+    reference_roles = [str(r or "").strip() for r in reference_roles or []]
+    if h3_ref_roles.has_roles_ng(reference_roles):
+        if reference_mode != h3_references.MODE_REF2VA:
+            raise ValueError("reference roles are for a Ref2VA render; faces mode names its pictures itself")
+        # Refuse a bad role or a missing <Character n> now, not after the render has queued.
+        h3_ref_roles.compile_reference_prompt_ng(prompt, reference_names, reference_roles)
+    else:
+        reference_roles = []
 
     width = h3.H3_WIDTH if width is None else int(width)
     height = h3.H3_HEIGHT if height is None else int(height)
@@ -384,6 +396,7 @@ def start_h3_job_ng(image_bytes: Optional[bytes], image_ext: str, prompt: str,
                   tristep=tristep, flex=flex, flex_turbo=flex_turbo, loras=loras, refmods=refmods,
                   timeout_s=timeout_s, chain_prompts=chain_prompts or [], extends=extend_bytes is not None,
                   references=reference_names, reference_size=reference_size, reference_mode=reference_mode,
+                  reference_roles=reference_roles,
                   adaln_blocks=adaln_blocks,
                   fast_vae=bool(fast_vae), vae_v2=bool(vae_v2), low_memory=bool(low_memory),
                   reroll=reroll, on_done=on_done)
@@ -395,6 +408,7 @@ def start_h3_job_ng(image_bytes: Optional[bytes], image_ext: str, prompt: str,
         "loras": [{"name": l["name"], "path": l["path"], "strength": l["strength"]} for l in loras],
         # The kept reference pictures live in this folder as reference_N.<ext>; a re-roll reads them back by name.
         "references": list(reference_names), "reference_size": reference_size, "reference_mode": reference_mode,
+        "reference_roles": list(reference_roles),
     }, indent=2), encoding="utf-8")
     with _JOBS_LOCK:
         _JOBS[job_id] = job

@@ -76,6 +76,7 @@ import h3_flexNG as h3_flex
 import h3_loraNG as h3_lora
 import h3_ref2vaNG as h3_ref2va
 import h3_referencesNG as h3_references
+import h3_ref_rolesNG as h3_ref_roles
 
 # "h3ref" is the official Ref2VA transformer (own Q8, see h3_ref2vaNG.py): the only
 # model that reads RefMod reference rows. Same compact VAE/text-encoder pack.
@@ -623,6 +624,7 @@ def generate_h3_video_ng(prompt: str, image_path: Optional[str], duration_s: flo
                           references: Optional[list] = None,
                           reference_size: str = "match",
                           reference_mode: str = h3_references.MODE_REF2VA,
+                          reference_roles: Optional[list] = None,
                           adaln_blocks: str = "",
                           fast_vae: bool = False,
                           low_memory: bool = False,
@@ -867,6 +869,11 @@ def generate_h3_video_ng(prompt: str, image_path: Optional[str], duration_s: flo
         references, reference_size, model=config.model, image_path=image_path,
         last_frame_path=last_frame_path, keyframes=keyframes, extend_from=extend_from,
         refmods=refmods, turbo=turbo, v13=v13, chain_windows=chain_windows, runner=runner, mode=reference_mode)
+    # Roles (character, outfit, motion...): the Ref2VA model reads MiniMax's six-section full-reference prompt.
+    reference_map = ""
+    if references and reference_mode == h3_references.MODE_REF2VA and reference_roles:
+        prompt, reference_map = h3_ref_roles.compile_reference_prompt_ng(
+            prompt, [Path(r).name for r in references], reference_roles)
     if references and reference_mode == h3_references.MODE_FACES:
         # Every window names the kept pictures; they come after the first-frame picture, if there is one, or after
         # the carried last frame of the clip being extended (an extension window always starts from it).
@@ -1160,6 +1167,7 @@ def generate_h3_video_ng(prompt: str, image_path: Optional[str], duration_s: flo
         "refmods": [{"name": Path(r["path"]).stem, "strength": r["strength"]} for r in refmods],
         "references": [Path(r).name for r in references],
         "reference_mode": reference_mode if references else None,
+        "reference_map": reference_map or None,
         "adaln_blocks": adaln_blocks,
         "fast_vae": bool(fast_vae),
         "low_memory": bool(low_memory),

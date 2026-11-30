@@ -104,6 +104,13 @@ class ArgvTests(_RefBase):
         self.assertEqual(self._value(self._cmd(references=[str(self.pic)], reference_size="max"),
                                      "--ref2va-reference-size"), "max")
 
+    def test_engine_writes_the_six_section_prompt_for_roles(self):
+        cmd = self._cmd(prompt="<Character 1> walks.", references=[str(self.pic), str(self.clip)],
+                        reference_roles=["character", "motion"], tristep=True)
+        self.assertTrue(cmd[2].startswith("subject_definitions:\n<Subject 1> is the person in <Picture 1>"))
+        self.assertIn("[Shot 1] <Subject 1> walks.", cmd[2])
+        self.assertEqual(self._cmd(prompt="plain", references=[str(self.pic)], tristep=True)[2], "plain")
+
     def test_engine_without_references_adds_nothing(self):
         self.assertNotIn("--ref2va-reference", self._cmd())
 
@@ -161,6 +168,20 @@ class JobTests(_RefBase):
                 self._start(**kw)
         self.assertEqual(jobs._JOBS, {})  # nothing queued, nothing written for a refused job
 
+    def test_roles_are_checked_and_kept(self):
+        self.runner.write_text(REF_RUNNER + "--reference PICTURE\n--reference-size N\n")  # faces mode too
+        job = self._start(prompt="<Character 1> dances like <Motion 1>.", reference_roles=["character", "motion"])
+        self.assertEqual(job.reference_roles, ["character", "motion"])
+        self.assertEqual(self._start(reference_roles=["", ""]).reference_roles, [])
+        for kw, text in ((dict(reference_roles=["villain", ""]), "unknown reference role"),
+                         (dict(reference_roles=["motion", ""]), "must be a clip"),
+                         (dict(prompt="<Location 1>", reference_roles=["character", ""]), "<Location 1>"),
+                         (dict(reference_roles=["character"]), "one role per reference"),
+                         (dict(model="h3q8", reference_mode="faces", references=[(b"x", ".png")],
+                               reference_roles=["character"]), "faces")):
+            with self.subTest(kw=kw), self.assertRaisesRegex(ValueError, text):
+                self._start(**kw)
+
 
 class RouteTests(_RefBase):
     def setUp(self):
@@ -184,6 +205,13 @@ class RouteTests(_RefBase):
         kw = start.call_args.kwargs
         self.assertEqual(kw["references"], [(b"a", ".png"), (b"b", ".mp4")])
         self.assertEqual(kw["reference_size"], "max")
+
+    def test_roles_are_forwarded_in_order(self):
+        import io
+        _r, start = self._post(model="h3ref", reference_roles=["character", "motion"], reference_files=[
+            (io.BytesIO(b"a"), "face.png"), (io.BytesIO(b"b"), "dance.mp4")])
+        self.assertEqual(start.call_args.kwargs["reference_roles"], ["character", "motion"])
+        self.assertEqual(self._post()[1].call_args.kwargs["reference_roles"], [])
 
     def test_absent_means_none_and_match(self):
         _r, start = self._post()

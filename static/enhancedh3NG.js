@@ -238,6 +238,7 @@
         note.oninput = function () { it.note = note.value; };
         fields.appendChild(sel); fields.appendChild(note);
         if (at) fields.appendChild(at);
+        if (kind !== "audio") fields.appendChild(refRoleSelect(kind, it));
         row.appendChild(fields);
         var rm = document.createElement("button");
         rm.type = "button"; rm.className = "ng-gen-btn"; rm.style.width = "auto"; rm.textContent = "×";
@@ -247,6 +248,38 @@
       });
     });
     updateRefNote();
+  }
+
+  // What a reference IS for the Ref2VA render (h3_ref_rolesNG.py): the same role and number on several
+  // pictures is one subject. The prompt may then say <Character 1>, <Outfit 1>...; the server writes
+  // MiniMax's six-section reference prompt. Motion only takes a clip.
+  var REF_ROLES = ["character", "item", "outfit", "location", "style", "motion"];
+  var REF_ROLE_COUNT = { character: 3, item: 3, outfit: 2, location: 1, style: 1, motion: 3 };
+
+  function refRoleSelect(kind, it) {
+    var sel = document.createElement("select");
+    sel.className = "ng-gen-input";
+    sel.title = "What this reference is. Pictures with the same role and number are one subject; "
+      + "write <Character 1>, <Outfit 1>... in your text to name them.";
+    var none = document.createElement("option");
+    none.value = ""; none.textContent = "Reference role: none";
+    sel.appendChild(none);
+    REF_ROLES.forEach(function (role) {
+      if (role === "motion" && kind !== "video") return;
+      for (var n = 1; n <= REF_ROLE_COUNT[role]; n++) {
+        var o = document.createElement("option");
+        o.value = role + " " + n;
+        o.textContent = "As <" + role.charAt(0).toUpperCase() + role.slice(1) + " " + n + ">";
+        sel.appendChild(o);
+      }
+    });
+    sel.value = it.refRole || "";
+    sel.onchange = function () { it.refRole = sel.value; updateRefNote(); };
+    return sel;
+  }
+
+  function refRolesSet(refs) {
+    return refs.some(function (it) { return !!it.refRole; });
   }
 
   // Pictures that are not a first, last or timed frame, then the clips, are references for the
@@ -267,7 +300,10 @@
     var frames = items.image.length - items.image.filter(function (it) { return it.role !== "frame_anchor_first" && it.role !== "frame_anchor_last" && !it.at; }).length;
     els.refnote.textContent = refs
       ? (frames ? "Pictures and clips here are rendered as references, which cannot be mixed with first, last or timed frames: change those pictures' role, or remove them."
-        : "Pictures and clips here are rendered as references (the Ref2VA model, one 5 s window). Sound is not used yet.")
+        : "Pictures and clips here are rendered as references (the Ref2VA model, one 5 s window). Sound is not used yet."
+          + (refRolesSet(referenceItems())
+            ? " With reference roles set, the prompt is sent in MiniMax's reference format; your text may name them as <Character 1>, <Outfit 1> and so on."
+            : ""))
       : (items.audio.length ? "Sound files only shape the brief's wording for now." : "");
   }
 
@@ -605,6 +641,8 @@
         return;
       }
       refs.forEach(function (it) { form.append("reference_files", it.file, it.file.name); });
+      // One role per file, in the same order, only when any is set (none = exactly the old render).
+      if (refRolesSet(refs)) refs.forEach(function (it) { form.append("reference_roles", it.refRole || ""); });
       form.append("model", "h3ref");
       if (els.hybrid && els.hybrid.value) form.append("adaln_blocks", els.hybrid.value);
     }
