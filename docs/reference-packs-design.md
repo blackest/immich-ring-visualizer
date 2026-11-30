@@ -2,6 +2,18 @@
 
 Status: proposal, nothing built. Written 2026-11-30. Follows the reference roles commit (590183e).
 
+## Reframe (2026-11-30, user): this is named, reusable assets
+
+The point is a library of named things ("Me as Knight", "Charleston", "Grey studio"), each with a role, that
+can be picked instead of re-attached. The encoded latent is an optimisation that lives inside an asset.
+So the work splits in two:
+
+- **Phase A, assets (no runner change):** an asset = name + role + the source picture or clip, saved in a
+  library folder; the Enhanced H3 pane picks assets; the role travels with the asset into the existing
+  compiler; encoding still happens at render time. Low risk, ships first.
+- **Phase B, cached latents:** add the encoded rows and text frames to the same asset so a render skips the
+  122 s encode and its 15.7 GiB peak (the rest of this note). Gated by the parity test.
+
 ## What it is for
 
 A reference picture or clip is VAE-encoded at the start of every Ref2VA render. A saved pack is that
@@ -69,7 +81,9 @@ caching.)
 0. Read the roles render result (job 572579b76697); adjust the compiler wording if it needs it.
 1. Small and pure: re-rolls carry roles; the MCP render tool passes roles. Tests only.
 2. Browser-check the role picker on a scratch project (never the real active one).
-3. Pack format and loader in the runner, with a **parity test**: rows loaded from a pack equal rows
+A. **Phase A:** `h3_assetsNG.py` (list, save, delete; name rules as RefMods), route, "Save as asset" on a
+   tray reference, an asset picker that fills the tray with the file and its role. Tests; browser check.
+3. **Phase B:** pack format and loader in the runner, with a **parity test**: rows loaded from a pack equal rows
    encoded at render time (the keyframe seed is fixed, so they should match exactly), and a render from a
    pack matches a render from the same files.
 4. `h3_packNG.py` library + make job + tests.
