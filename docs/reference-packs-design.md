@@ -14,6 +14,8 @@ So the work splits in two:
 - **Phase B, cached latents:** add the encoded rows and text frames to the same asset so a render skips the
   122 s encode and its 15.7 GiB peak (the rest of this note). Gated by the parity test.
 
+**Decided (user, 2026-11-30): one global library**, shared by every project, like RefMods.
+
 ## What it is for
 
 A reference picture or clip is VAE-encoded at the start of every Ref2VA render. A saved pack is that
