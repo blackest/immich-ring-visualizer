@@ -168,6 +168,14 @@ class JobTests(_RefBase):
                 self._start(**kw)
         self.assertEqual(jobs._JOBS, {})  # nothing queued, nothing written for a refused job
 
+    def test_status_shows_the_roles_and_the_finished_tag_map(self):
+        self.runner.write_text(REF_RUNNER + "--reference PICTURE\n--reference-size N\n")
+        job = self._start(prompt="<Character 1> dances like <Motion 1>.", reference_roles=["character", "motion"])
+        status = jobs.job_status_ng(job.job_id)
+        self.assertEqual((status["reference_roles"], status["reference_map"]), (["character", "motion"], None))
+        job.reference_map = "<Character 1> = <Subject 1> (character): <Picture 1>"
+        self.assertEqual(jobs.job_status_ng(job.job_id)["reference_map"], job.reference_map)
+
     def test_roles_are_checked_and_kept(self):
         self.runner.write_text(REF_RUNNER + "--reference PICTURE\n--reference-size N\n")  # faces mode too
         job = self._start(prompt="<Character 1> dances like <Motion 1>.", reference_roles=["character", "motion"])

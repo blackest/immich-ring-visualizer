@@ -200,6 +200,7 @@ def start_reroll_ng(job_id: str, window: int, *, seed=None, prompt=None, from_pr
         flex_turbo=getattr(src, "flex_turbo", False), loras=[dict(l) for l in src.loras],
         references=_kept_pictures_ng(src), reference_size=getattr(src, "reference_size", "match"),
         reference_mode=getattr(src, "reference_mode", "ref2va"),
+        reference_roles=list(getattr(src, "reference_roles", None) or []),
         adaln_blocks=getattr(src, "adaln_blocks", "") or "", fast_vae=bool(getattr(src, "fast_vae", False)),
         vae_v2=bool(getattr(src, "vae_v2", False)), low_memory=bool(getattr(src, "low_memory", False)),
         reroll={"source": job_id, "window": window, "joins": joins, "version": None},

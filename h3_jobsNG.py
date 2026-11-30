@@ -65,6 +65,7 @@ class H3JobNG:
     references: list = field(default_factory=list)  # reference_N.<ext> file names in the job dir, in order
     reference_size: str = "match"  # "max" = upstream's 2048 px picture size (several times slower)
     reference_mode: str = "ref2va"  # "faces": pictures kept in every window of a chain on the first-frame model
+    reference_map: str = ""  # which <Character 1>... became which <Subject n> and <Picture n>, set when the render finishes
     reference_roles: list = field(default_factory=list)  # one role per reference ("character", "outfit 2", ""), h3_ref_rolesNG
     adaln_blocks: str = ""  # hybrid "clean look" (model h3ref): FL2VA base + Ref2VA AdaLN on these blocks, e.g. "45-49"
     fast_vae: bool = False  # opt-in: decode the video in float16 (H3_VAE_DTYPE) instead of float32; off = the old path
@@ -194,6 +195,9 @@ def _worker_loop() -> None:
                 on_log=job.append_log,
                 on_proc_start=lambda p: setattr(job, "_proc", p))
             job.mp4_path = result["mp4_path"]
+            job.reference_map = result.get("reference_map") or ""
+            if job.reference_map:
+                job.append_log("[h3] reference roles:\n" + job.reference_map)
             if job.on_done is not None:
                 try:
                     job.on_done(job)
@@ -499,6 +503,8 @@ def job_status_ng(job_id: str) -> dict:
         "loras": [{"name": l["name"], "strength": l["strength"]} for l in job.loras],
         "refmods": [{"name": r["name"], "strength": r["strength"]} for r in job.refmods],
         "references": len(job.references),
+        "reference_roles": list(job.reference_roles),
+        "reference_map": job.reference_map or None,
         "reference_mode": job.reference_mode if job.references else None,
         "reroll": job.reroll,
         "task": job.task,

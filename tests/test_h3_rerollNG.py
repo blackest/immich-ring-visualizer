@@ -136,6 +136,17 @@ class StartReroll(RerollBase):
         self.assertEqual((kw["low_memory"], kw["fast_vae"], kw["vae_v2"], kw["adaln_blocks"]), (True, True, True, "45-49"))
         self.assertEqual(start.call_args.args[0], b"PNG")      # still starts on the previous window's last frame
 
+    def test_reference_roles_are_carried_with_the_references(self):
+        (self.job_dir / "reference_0.png").write_bytes(b"KNIGHT")
+        self.src = live_job(self.job_dir, references=["reference_0.png"], reference_mode="ref2va",
+                            reference_roles=["character 1"])
+        start, _ = self.start(2, seed=5)
+        self.assertEqual(start.call_args.kwargs["reference_roles"], ["character 1"])
+
+    def test_no_roles_passes_an_empty_list(self):
+        start, _ = self.start(2)
+        self.assertEqual(start.call_args.kwargs["reference_roles"], [])
+
     def test_a_kept_picture_that_has_gone_is_named(self):
         self.src = live_job(self.job_dir, references=["reference_0.png"], reference_mode="faces")
         with self.assertRaisesRegex(ValueError, "reference_0.png is no longer"):
