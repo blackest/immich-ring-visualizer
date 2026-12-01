@@ -76,6 +76,7 @@ import h3_flexNG as h3_flex
 import h3_loraNG as h3_lora
 import h3_ref2vaNG as h3_ref2va
 import h3_referencesNG as h3_references
+import h3_refpackNG as h3_refpack
 import h3_ref_rolesNG as h3_ref_roles
 
 # "h3ref" is the official Ref2VA transformer (own Q8, see h3_ref2vaNG.py): the only
@@ -869,6 +870,12 @@ def generate_h3_video_ng(prompt: str, image_path: Optional[str], duration_s: flo
         references, reference_size, model=config.model, image_path=image_path,
         last_frame_path=last_frame_path, keyframes=keyframes, extend_from=extend_from,
         refmods=refmods, turbo=turbo, v13=v13, chain_windows=chain_windows, runner=runner, mode=reference_mode)
+    # A saved pack was encoded at the size THIS canvas would give its source: say so now, not after the runner starts.
+    for ref in references:
+        if h3_references.is_pack_ng(ref) and Path(ref).is_file():
+            why = h3_refpack.fits_render_ng(ref, width, height, reference_size)
+            if why:
+                raise ValueError(f"{Path(ref).name}: {why}")
     # Roles (character, outfit, motion...): the Ref2VA model reads MiniMax's six-section full-reference prompt.
     reference_map = ""
     if references and reference_mode == h3_references.MODE_REF2VA and reference_roles:

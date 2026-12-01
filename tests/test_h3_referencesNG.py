@@ -88,6 +88,68 @@ class ValidationTests(_RefBase):
             refs.clean_ext_ng("face")
 
 
+class PackTests(_RefBase):
+    """Saved RefPacks ride the same reference path as files; the stored name carries the kind."""
+
+    def setUp(self):
+        super().setUp()
+        self.runner.write_text(REF_RUNNER + "--ref2va-pack PACK\n")
+        self.p_img = self.tmp / "reference_0.pack-image.safetensors"
+        self.p_vid = self.tmp / "reference_1.pack-video.safetensors"
+        for p in (self.p_img, self.p_vid):
+            p.write_bytes(b"x")
+
+    def test_the_name_says_the_kind(self):
+        self.assertEqual((refs.kind_of_ng("reference_0.pack-image.safetensors"),
+                          refs.kind_of_ng("reference_1.PACK-VIDEO.safetensors"),
+                          refs.kind_of_ng("model.safetensors")), ("image", "video", None))
+        self.assertTrue(refs.is_pack_ng("x.pack-image.safetensors"))
+        self.assertFalse(refs.is_pack_ng("x.png"))
+        self.assertEqual(refs.pack_suffix_ng("video"), ".pack-video.safetensors")
+
+    def test_packs_pass_and_get_their_own_flag(self):
+        paths = [str(self.p_img), str(self.p_vid)]
+        self.assertEqual(self._validate(paths), paths)
+        self.assertEqual(refs.reference_argv_ng(paths), ["--ref2va-pack", paths[0], "--ref2va-pack", paths[1]])
+        self.assertEqual(refs.reference_argv_ng(paths[:1], "max"),
+                         ["--ref2va-pack", paths[0], "--ref2va-reference-size", "max"])
+
+    def test_packs_and_files_do_not_mix(self):
+        with self.assertRaisesRegex(ValueError, "do not mix"):
+            self._validate([str(self.p_img), str(self.pic)])
+
+    def test_an_old_runner_without_the_flag_is_refused(self):
+        self.runner.write_text(REF_RUNNER)
+        with self.assertRaisesRegex(ValueError, "no --ref2va-pack"):
+            self._validate([str(self.p_img)])
+
+    def test_the_same_limits_apply_and_faces_mode_refuses_a_pack(self):
+        with self.assertRaisesRegex(ValueError, "at most 3 clip"):
+            self._validate([str(self.p_vid)] * 4)
+        with self.assertRaisesRegex(ValueError, "faces mode"):
+            self._validate([str(self.p_img)], model="h3q8", mode="faces")
+
+
+class PackEngineTests(_RefBase):
+    def setUp(self):
+        super().setUp()
+        from tests.test_h3_refpackNG import manifest, write_pack
+        self.runner.write_text(REF_RUNNER + "--ref2va-pack PACK\n")
+        self.good = self.tmp / "reference_0.pack-image.safetensors"
+        self.stale = self.tmp / "reference_1.pack-image.safetensors"
+        write_pack(self.good, manifest(size=(672, 512)))   # what a 1024x768 source gets at 768x448
+        write_pack(self.stale, manifest(size=(512, 384)))
+
+    def test_the_command_carries_the_pack_flag(self):
+        cmd = self._cmd(references=[str(self.good)], width=768, height=448)
+        self.assertEqual(self._value(cmd, "--ref2va-pack"), str(self.good))
+        self.assertNotIn("--ref2va-reference", cmd)
+
+    def test_a_pack_made_for_another_size_is_refused_before_the_runner_starts(self):
+        with self.assertRaisesRegex(ValueError, "make the pack again"):
+            self._cmd(references=[str(self.stale)], width=768, height=448)
+
+
 class ArgvTests(_RefBase):
     def test_one_flag_per_file_in_order_and_size_only_when_not_match(self):
         self.assertEqual(refs.reference_argv_ng(["a.png", "b.mp4"]),
@@ -220,6 +282,30 @@ class RouteTests(_RefBase):
             (io.BytesIO(b"a"), "face.png"), (io.BytesIO(b"b"), "dance.mp4")])
         self.assertEqual(start.call_args.kwargs["reference_roles"], ["character", "motion"])
         self.assertEqual(self._post()[1].call_args.kwargs["reference_roles"], [])
+
+    def test_packs_by_name_become_references_with_numbered_roles(self):
+        with mock.patch.object(h3_routes.h3_ref_assets, "pack_references_ng",
+                               return_value=([(b"p", ".pack-image.safetensors"), (b"q", ".pack-image.safetensors")],
+                                             ["character", "character"])) as pr:
+            _r, start = self._post(model="h3ref", reference_packs=["a", "b"])
+        pr.assert_called_once_with(["a", "b"])
+        kw = start.call_args.kwargs
+        self.assertEqual(kw["references"][0], (b"p", ".pack-image.safetensors"))
+        self.assertEqual(kw["reference_roles"], ["character 1", "character 2"])
+
+    def test_explicit_roles_win_and_files_do_not_mix_with_packs(self):
+        import io
+        with mock.patch.object(h3_routes.h3_ref_assets, "pack_references_ng",
+                               return_value=([(b"p", ".pack-image.safetensors")], ["character"])):
+            _r, start = self._post(model="h3ref", reference_packs=["a"], reference_roles=["outfit"])
+            self.assertEqual(start.call_args.kwargs["reference_roles"], ["outfit"])
+            r, _ = self._post(model="h3ref", reference_packs=["a"], reference_files=[(io.BytesIO(b"x"), "f.png")])
+            self.assertEqual(r.status_code, 400)
+
+    def test_an_unknown_pack_name_is_a_400(self):
+        r, _ = self._post(model="h3ref", reference_packs=["ghost"])
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("no asset named", r.get_json()["error"])
 
     def test_absent_means_none_and_match(self):
         _r, start = self._post()

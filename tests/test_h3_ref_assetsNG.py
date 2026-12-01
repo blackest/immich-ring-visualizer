@@ -83,6 +83,42 @@ class Library(Base):
         self.assertFalse(A.list_assets_ng()[0]["ok"])
 
 
+class Packs(Base):
+    def make(self, name, role, fn="a.png", pack=True, kind_size=(672, 512)):
+        from tests.test_h3_refpackNG import manifest, write_pack
+        A.save_asset_ng(name, role, b"src", fn)
+        if pack:
+            kind = "video" if fn.endswith(".mp4") else "image"
+            write_pack(self.dir / "lib" / name / "pack.safetensors",
+                       manifest(kind, role, size=kind_size, frames=107 if kind == "video" else None))
+
+    def test_an_asset_reports_its_pack(self):
+        self.make("with", "character"); self.make("without", "character", pack=False)
+        got = {e["name"]: e for e in A.list_assets_ng()}
+        self.assertTrue(got["with"]["pack"]["ok"]); self.assertEqual(got["with"]["pack"]["width"], 672)
+        self.assertIsNone(got["without"]["pack"])
+
+    def test_a_broken_pack_says_why(self):
+        self.make("bad", "", pack=False)
+        (self.dir / "lib" / "bad" / "pack.safetensors").write_bytes(b"junk")
+        self.assertFalse(A.list_assets_ng()[0]["pack"]["ok"])
+        with self.assertRaisesRegex(ValueError, "unusable"):
+            A.pack_references_ng(["bad"])
+
+    def test_pack_references_in_order_with_kind_suffixes(self):
+        self.make("me", "character"); self.make("dance", "motion", "d.mp4"); self.make("me2", "character")
+        refs_out, base = A.pack_references_ng(["me", "dance", "me2"])
+        self.assertEqual([s for _b, s in refs_out], [".pack-image.safetensors", ".pack-video.safetensors", ".pack-image.safetensors"])
+        self.assertEqual(base, ["character", "motion", "character"])
+        self.assertEqual(A.numbered_roles_ng(base + [""]), ["character 1", "motion 1", "character 2", ""])
+
+    def test_unknown_asset_and_missing_pack(self):
+        self.make("nopack", "", pack=False)
+        for name, text in (("ghost", "no asset named"), ("nopack", "no pack yet")):
+            with self.assertRaisesRegex(ValueError, text):
+                A.pack_references_ng([name])
+
+
 class Routes(Base):
     def setUp(self):
         super().setUp()

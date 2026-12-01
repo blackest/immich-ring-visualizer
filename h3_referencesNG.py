@@ -28,6 +28,10 @@ import h3_loraNG as h3_lora
 
 REFERENCE_FLAG = "--ref2va-reference"
 REFERENCE_SIZE_FLAG = "--ref2va-reference-size"
+PACK_FLAG = "--ref2va-pack"
+# A saved RefPack (h3_refpackNG.py) is stored in a job as reference_N.pack-image.safetensors / .pack-video.safetensors:
+# the name says which kind it is, so picture/clip numbering, roles and limits work from names alone, as for files.
+PACK_SUFFIXES = {".pack-image.safetensors": "image", ".pack-video.safetensors": "video"}
 PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 CLIP_EXTS = (".mp4", ".mov", ".m4v", ".webm")
 SIZES = ("match", "max")
@@ -47,14 +51,37 @@ def runner_supports_reference_ng(runner) -> bool:
     return h3_lora.runner_has_flag_ng(runner, REFERENCE_FLAG)
 
 
+def runner_supports_pack_ng(runner) -> bool:
+    return h3_lora.runner_has_flag_ng(runner, PACK_FLAG)
+
+
+def pack_suffix_ng(kind: str) -> str:
+    """The stored-name suffix for a pack of this kind ("image" or "video")."""
+    for suffix, k in PACK_SUFFIXES.items():
+        if k == kind:
+            return suffix
+    raise ValueError(f"a pack is a picture or a clip, not {kind!r}")
+
+
+def is_pack_ng(path_or_name) -> bool:
+    return str(path_or_name).lower().endswith(tuple(PACK_SUFFIXES))
+
+
 def kind_of_ng(path_or_name) -> Optional[str]:
-    ext = Path(str(path_or_name)).suffix.lower()
+    name = str(path_or_name).lower()
+    for suffix, kind in PACK_SUFFIXES.items():
+        if name.endswith(suffix):
+            return kind
+    ext = Path(name).suffix
     return "image" if ext in PICTURE_EXTS else "video" if ext in CLIP_EXTS else None
 
 
 def clean_ext_ng(filename: str) -> str:
     """The extension a stored upload keeps, or ValueError for a file that is neither a picture
     nor a clip."""
+    for suffix in PACK_SUFFIXES:
+        if str(filename or "").lower().endswith(suffix):
+            return suffix
     ext = Path(filename or "").suffix.lower()
     if ext not in PICTURE_EXTS + CLIP_EXTS:
         raise ValueError(f"a reference must be a picture ({', '.join(PICTURE_EXTS)}) or a clip "
@@ -105,6 +132,8 @@ def validate_references_ng(references, size: str = "match", *, model: str, image
     if size not in SIZES:
         raise ValueError(f"reference size must be one of {', '.join(SIZES)} (got {size!r})")
     if mode == MODE_FACES:
+        if any(is_pack_ng(p) for p in references):
+            raise ValueError("faces mode keeps plain pictures in every window; a saved pack is for a Ref2VA render")
         return validate_faces_ng(references, model=model, last_frame_path=last_frame_path, keyframes=keyframes,
                                  extend_from=extend_from, refmods=refmods, turbo=turbo, v13=v13, runner=runner,
                                  check_files=check_files)
@@ -127,6 +156,12 @@ def validate_references_ng(references, size: str = "match", *, model: str, image
     if chain_windows > 1:
         raise ValueError("references render a single 5 s window; shorten the clip (chained windows "
                          "carry no references yet)")
+    packs = sum(is_pack_ng(p) for p in references)
+    if packs:
+        if packs != len(references):
+            raise ValueError("saved packs and plain files do not mix in one render; use all packs or all files")
+        if not runner_supports_pack_ng(runner):
+            raise ValueError("this H3 runner has no --ref2va-pack -- it needs the vendored runner")
     pictures = clips = 0
     for path in references:
         kind = kind_of_ng(path)
@@ -153,7 +188,7 @@ def reference_argv_ng(references, size: str = "match", mode: str = MODE_REF2VA) 
         return argv + [FACES_SIZE_FLAG, str(FACES_SIZE[size])] if argv else []
     argv = []
     for path in references or []:
-        argv += [REFERENCE_FLAG, str(path)]
+        argv += [PACK_FLAG if is_pack_ng(path) else REFERENCE_FLAG, str(path)]
     if argv and size != "match":
         argv += [REFERENCE_SIZE_FLAG, size]
     return argv

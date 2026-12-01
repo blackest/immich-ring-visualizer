@@ -20,6 +20,7 @@ import engine_installNG
 import h3_engineNG
 import h3_installNG
 import h3_job_logsNG
+import h3_ref_assetsNG as h3_ref_assets
 import h3_jobsNG as h3_jobs
 import h3_rerollNG as h3_reroll
 from h3_lora_libraryNG import list_h3_loras_ng, resolve_h3_lora_path_ng
@@ -277,6 +278,8 @@ def h3_generate_ng():
     "location", "style" or "motion", with a number for a second one ("character 2"), or empty; the prompt may
     then say <Character 1>, <Outfit 1>... and is written as MiniMax's six-section full-reference prompt,
     see h3_ref_rolesNG.py; Ref2VA mode only),
+    reference_packs (optional, repeatable: names of assets in the reference library that have a made pack, in
+    order, INSTEAD of reference_files; no VAE runs for them; roles default to each asset's own, numbered),
     reference_mode ("ref2va", the default, or "faces": up to three pictures kept in EVERY window of a
     chained clip on the first-frame model (model "h3q8" or "h3"; a first frame may come with them, or an
     extend_file; not with a last or timed frame, RefMod, Turbo or v1.3)),
@@ -334,6 +337,15 @@ def h3_generate_ng():
         ref_files = request.files.getlist("reference_files")
         if len(kf_files) != len(kf_times):
             return jsonify({"error": "each keyframe image needs a time"}), 400
+        references = [(f.read(), os.path.splitext(f.filename or "")[1]) for f in ref_files]
+        reference_roles = request.form.getlist("reference_roles")
+        pack_names = [n.strip() for n in request.form.getlist("reference_packs") if n.strip()]
+        if pack_names:
+            if references:
+                return jsonify({"error": "saved packs and plain reference files do not mix in one render"}), 400
+            references, base_roles = h3_ref_assets.pack_references_ng(pack_names)
+            if not any(r.strip() for r in reference_roles):  # no roles sent: each pack brings its own, numbered
+                reference_roles = h3_ref_assets.numbered_roles_ng(base_roles)
         job = h3_jobs.start_h3_job_ng(
             img_bytes, ext or ".jpg", prompt, duration_s, seed,
             model=model, width=width, height=height, steps=steps, turbo=turbo, v13=v13,
@@ -344,10 +356,10 @@ def h3_generate_ng():
             last_ext=os.path.splitext(last_file.filename or "")[1] if last_file else ".jpg",
             keyframes=[(f.read(), os.path.splitext(f.filename or "")[1], t)
                        for f, t in zip(kf_files, kf_times)],
-            references=[(f.read(), os.path.splitext(f.filename or "")[1]) for f in ref_files],
+            references=references,
             reference_size=str(request.form.get("reference_size") or "match").strip().lower(),
             reference_mode=str(request.form.get("reference_mode") or "ref2va").strip().lower(),
-            reference_roles=request.form.getlist("reference_roles"),
+            reference_roles=reference_roles,
             adaln_blocks=str(request.form.get("adaln_blocks") or "").strip(),
             fast_vae=str(request.form.get("fast_vae") or "").strip().lower() in ("1", "true", "on"),
             low_memory=str(request.form.get("low_memory") or "").strip().lower() in ("1", "true", "on"),
