@@ -239,6 +239,7 @@
         fields.appendChild(sel); fields.appendChild(note);
         if (at) fields.appendChild(at);
         if (kind !== "audio") fields.appendChild(refRoleSelect(kind, it));
+        if (kind !== "audio" && !it.asset) fields.appendChild(saveToLibraryRow(kind, it));
         row.appendChild(fields);
         var rm = document.createElement("button");
         rm.type = "button"; rm.className = "ng-gen-btn"; rm.style.width = "auto"; rm.textContent = "×";
@@ -248,6 +249,36 @@
       });
     });
     updateRefNote();
+  }
+
+  // "Save to library": the tray item becomes a named asset (global, shared by every project), keeping the
+  // base role chosen for it ("character 2" saves as "character"; the number is picked per render).
+  function saveToLibraryRow(kind, it) {
+    var row = document.createElement("div");
+    row.style.cssText = "display: flex; gap: 6px; align-items: center";
+    var name = document.createElement("input");
+    name.type = "text"; name.className = "ng-gen-input"; name.placeholder = "save to library as... (letters, digits, - _)";
+    name.style.flex = "1 1 auto";
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "ng-gen-btn"; btn.style.width = "auto"; btn.textContent = "Save to library";
+    btn.onclick = function () {
+      var fd = new FormData();
+      fd.append("name", name.value.trim());
+      fd.append("role", (it.refRole || "").split(" ")[0]);
+      fd.append("file", it.file, it.file.name);
+      btn.disabled = true;
+      fetch("/api/ng/h3/ref-assets", { method: "POST", body: fd }).then(function (r) {
+        return r.json().then(function (b) { return { ok: r.ok, body: b }; });
+      }).then(function (r) {
+        btn.disabled = false;
+        if (!r.ok) { setMsg(r.body.error || "could not save the asset"); return; }
+        it.asset = r.body.name; it.assetRole = r.body.role || ""; it.pack = false;
+        setMsg("Saved " + r.body.name + " to the library. Make its pack on the RefPacks page to skip the encode.");
+        loadAssets(); renderTray();
+      }).catch(function (e) { btn.disabled = false; setMsg(e.message); });
+    };
+    row.appendChild(name); row.appendChild(btn);
+    return row;
   }
 
   // What a reference IS for the Ref2VA render (h3_ref_rolesNG.py): the same role and number on several

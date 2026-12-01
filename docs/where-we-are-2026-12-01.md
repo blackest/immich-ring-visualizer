@@ -64,8 +64,8 @@ KEEP them. Old comparison jobs in `exportsNG/_h3gen`: `89377df06628` (the 121-fr
    a different prompt, cause not shown.
 2. Banding in smooth backdrops (8-bit 4:2:0 H.264, runner `--crf 18`); the hybrid looked much better.
 3. The MCP render tool has no reference support.
-4. Not done in the pane: Save-as-asset from a tray item (assets are made on the RefPacks page only); the pane has
-   not been used for a hybrid pack render (the route has).
+4. Pane: each tray picture/clip has a "Save to library" box (name + button; the base role carries over). The pane
+   has not been used for a hybrid pack render (the route has; the plain one was run through the pane).
 5. Later or maybe never: bundles (reference sets), importing ComfyUI `.safetensors` packs by re-encoding, audio
    references, cutting a stored clip to a shorter window, the ComfyUI `assemble` role wording / raw-prompt
    passthrough in `h3_ref_rolesNG.py`.
