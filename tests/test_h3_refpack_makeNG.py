@@ -102,7 +102,7 @@ class Run(Base):
         cmd = popen.call_args.args[0]
         self.assertEqual(cmd[2], str(self.folder / "source.png"))
         for flag, want in (("--name", "knight"), ("--role", "character"), ("--out", str(self.folder)),
-                           ("--width", "768"), ("--height", "448"), ("--num-frames", "121"), ("--size", "match"),
+                           ("--width", "768"), ("--height", "448"), ("--num-frames", "124"), ("--size", "match"),
                            ("--compact-root", "/models/ddalcu-q8")):
             self.assertEqual(cmd[cmd.index(flag) + 1], want, flag)
 

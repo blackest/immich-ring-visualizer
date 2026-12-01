@@ -17,7 +17,7 @@ import h3_referencesNG as refs
 import h3_refpackNG as refpack
 
 DEFAULT_WIDTH, DEFAULT_HEIGHT = 768, 448   # the canvas most reference renders use
-DEFAULT_FRAMES = 121                        # a clip is cut to this many frames (then to 17n+5 = 107), like a render window
+DEFAULT_FRAMES = h3._align_h3_frames_ng(h3.H3_CHAIN_WINDOW_S)  # the render window (124 for 5 s): a clip is cut to it, as a render does
 SIZES = refs.SIZES
 
 

@@ -97,6 +97,11 @@ def load_pack_references(paths, width: int, height: int, num_frames: int, size: 
         if want != have:
             raise ValueError(f"{Path(path).name}: encoded at {have[0]}x{have[1]}, but a {width}x{height} render "
                              f"would encode its source at {want[0]}x{want[1]}; make the pack again for this size")
+        cap = (meta.get("encode") or {}).get("num_frames")
+        if (meta["kind"] == "video" and cap and cap < num_frames
+                and meta["frame_count"] == trim_reference_frames(cap)):
+            raise ValueError(f"{Path(path).name}: the clip was cut at {cap} frames when the pack was made, but this "
+                             f"window reads {num_frames}; make the pack again for this render")
         if meta["kind"] == "video" and meta["frame_count"] > trim_reference_frames(num_frames):
             raise ValueError(f"{Path(path).name}: the clip is {meta['frame_count']} frames, longer than this "
                              f"window's reference ({trim_reference_frames(num_frames)}); make the pack again "

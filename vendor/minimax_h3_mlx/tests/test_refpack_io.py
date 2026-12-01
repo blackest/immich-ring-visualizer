@@ -76,6 +76,30 @@ def test_fit_checks_say_why():
             assert "longer than" in str(e), e
 
 
+def test_a_clip_cut_shorter_than_the_window_is_refused_but_a_short_clip_is_not():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        rng = np.random.default_rng(2)
+
+        def clip(name, frames, cap):
+            t = fmt.latent_frames_for_clip(frames)
+            lat = rng.standard_normal((1, 24, t, 24, 40)).astype(np.float32)
+            vis = rng.integers(0, 255, (2, 384, 640, 3), dtype=np.uint8)
+            meta = build_manifest(name=name, kind="video", role="motion", source_name="s.mp4", source_size=(640, 384),
+                                  size=(640, 384), latent_shape=lat.shape, frame_count=frames,
+                                  text_blocks=[{"t": 0.0, "frames": [0, 1]}], vision_frames=2,
+                                  encode_args={"num_frames": cap})
+            return save_pack(d / f"{name}.safetensors", meta, lat, vis)
+        cut = clip("cut", 107, 121)      # a long clip cut at 121 frames -> 107
+        short = clip("short", 22, 121)   # the clip itself was only 22 frames: nothing was cut
+        try:
+            load_pack_references([cut], 768, 448, 124); raise SystemExit("should have refused")
+        except ValueError as e:
+            assert "cut at 121 frames" in str(e), e
+        assert load_pack_references([cut], 768, 448, 121)    # right window: fine
+        assert load_pack_references([short], 768, 448, 124)  # short clip: fine
+
+
 def test_a_file_that_is_not_a_pack_is_refused():
     with tempfile.TemporaryDirectory() as d:
         bad = Path(d) / "x.safetensors"
