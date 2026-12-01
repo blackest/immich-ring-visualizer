@@ -7,13 +7,15 @@ name, role, file), DELETE <name>. Names resolve through the listing only.
 from flask import Blueprint, jsonify, request, send_file
 
 import h3_ref_assetsNG as assets
+import h3_refpack_makeNG as pack_make
 
 h3RefAssetsNG_bp = Blueprint("h3RefAssetsNG", __name__)
 
 
 @h3RefAssetsNG_bp.route("/api/ng/h3/ref-assets", methods=["GET"])
 def ref_assets_list_ng():
-    return jsonify({"assets": [{k: v for k, v in e.items() if k != "path"} for e in assets.list_assets_ng()]})
+    return jsonify({"assets": [{k: v for k, v in e.items() if k not in ("path", "pack_path")}
+                               for e in assets.list_assets_ng()]})
 
 
 @h3RefAssetsNG_bp.route("/api/ng/h3/ref-assets", methods=["POST"])
@@ -27,7 +29,7 @@ def ref_assets_save_ng():
                                      request.form.get("description", ""))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
-    return jsonify({k: v for k, v in entry.items() if k != "path"}), 201
+    return jsonify({k: v for k, v in entry.items() if k not in ("path", "pack_path")}), 201
 
 
 @h3RefAssetsNG_bp.route("/api/ng/h3/ref-assets/<name>/file", methods=["GET"])
@@ -43,3 +45,19 @@ def ref_assets_delete_ng(name):
     if not assets.delete_asset_ng(name):
         return jsonify({"error": f"no asset named {name}"}), 404
     return jsonify({"deleted": name})
+
+
+@h3RefAssetsNG_bp.route("/api/ng/h3/ref-assets/<name>/pack", methods=["POST"])
+def ref_assets_make_pack_ng(name):
+    """Queue the encode that makes (or remakes) this asset's pack, for a render canvas (default 768x448)."""
+    form = request.form if request.form else (request.get_json(silent=True) or {})
+    try:
+        job = pack_make.start_pack_job_ng(
+            name, form.get("width") or pack_make.DEFAULT_WIDTH, form.get("height") or pack_make.DEFAULT_HEIGHT,
+            form.get("num_frames") or pack_make.DEFAULT_FRAMES, str(form.get("size") or "match").strip().lower())
+    except FileNotFoundError as e:
+        return jsonify({"error": str(e)}), 404
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"job_id": job.job_id}), 202
+
