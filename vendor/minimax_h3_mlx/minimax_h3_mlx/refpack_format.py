@@ -6,8 +6,9 @@ and the checks on it. Idea and field set from BExplains' MIT ComfyUI RefPacks (l
 encoder sees + timestamps); the container is our own (mlx-written, uint8 frames, no torch).
 
 File layout (safetensors):
-  tensor "latent": float16 (1, 24, T, H', W') -- the normalised latent exactly as `--ref2va-reference` would
-                   encode it at render time (fixed keyframe seed, float16 round trip), at the size recorded
+  tensor "latent": float32 (1, 24, T, H', W') -- the normalised latent exactly as `--ref2va-reference` would
+                   encode it at render time (fixed keyframe seed), at the size recorded; float32 so a pack's
+                   rows are bit-identical to a fresh encode (a clip is a few MB, so nothing is saved by rounding)
   tensor "vision": uint8 (N, H, W, 3) -- the unique frames the text encoder is shown
   header metadata "immichring_refpack": the manifest below, as JSON
 """
@@ -122,7 +123,7 @@ def validate_manifest(meta) -> dict:
 def check_tensor_headers(meta: dict, header: dict) -> None:
     """The safetensors header (name -> {dtype, shape}) must hold exactly the tensors the manifest promises."""
     lat, size = meta["latent"], meta["size"]
-    want = {"latent": ("F16", [1, lat["c"], lat["t"], lat["h"], lat["w"]]),
+    want = {"latent": ("F32", [1, lat["c"], lat["t"], lat["h"], lat["w"]]),
             "vision": ("U8", [meta["vision_frames"], size["height"], size["width"], 3])}
     for name, (dtype, shape) in want.items():
         got = header.get(name)

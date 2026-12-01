@@ -63,14 +63,9 @@ def _normalize_pixels(frames: np.ndarray) -> np.ndarray:
     return (pixels - mean) / std
 
 
-def encode_video_rows(
-    video_vae,
-    frames: np.ndarray,
-    patch_size: tuple[int, int, int],
-    *,
-    sample: bool,
-) -> mx.array:
-    """Encode canvas-sized pixel frames into packed, normalised video rows.
+def encode_video_latent(video_vae, frames: np.ndarray, *, sample: bool) -> mx.array:
+    """Encode canvas-sized pixel frames into a normalised ``(1, C, T, H', W')`` float32 latent.
+    This is ``encode_video_rows`` before the rows are packed; a RefPack stores it.
 
     Args:
         frames: ``(F, H, W, 3)`` uint8, already on the render canvas. ``F`` is either a whole
@@ -79,8 +74,6 @@ def encode_video_rows(
         sample: draw the posterior sample under the fixed keyframe seed and round it through
             float16, exactly like a keyframe (conditioning rows that are noised to the keyframe
             level). ``False`` takes the posterior mean: a clean *target* that is held, not noised.
-
-    Returns ``(latent_frames * rows_per_frame, C * prod(patch))`` float32 rows, frame-major.
     """
     num_frames = int(frames.shape[0])
     latent_frames = video_latents_for_frames(num_frames)
@@ -118,7 +111,33 @@ def encode_video_rows(
         latent = mean.astype(mx.float32)
     latents_mean = mx.array(np.array(cfg.latents_mean, np.float32)).reshape(1, -1, 1, 1, 1)
     latents_std = mx.array(np.array(cfg.latents_std, np.float32)).reshape(1, -1, 1, 1, 1)
-    rows = patchify_video_latents((latent - latents_mean) / latents_std, patch_size)
+    latent = (latent - latents_mean) / latents_std
+    mx.eval(latent)
+    return latent
+
+
+def encode_video_rows(
+    video_vae,
+    frames: np.ndarray,
+    patch_size: tuple[int, int, int],
+    *,
+    sample: bool,
+) -> mx.array:
+    """Encode canvas-sized pixel frames into packed, normalised video rows.
+    (``encode_video_latent`` is the same encode before the rows are packed; a RefPack stores that.)
+
+    Args:
+        frames: ``(F, H, W, 3)`` uint8, already on the render canvas. ``F`` is either a whole
+            number of 17-frame clips (every latent kept) or ``17 n + 5`` (the VAE's own window
+            convention, trailing latents of the padded last clip dropped).
+        sample: draw the posterior sample under the fixed keyframe seed and round it through
+            float16, exactly like a keyframe (conditioning rows that are noised to the keyframe
+            level). ``False`` takes the posterior mean: a clean *target* that is held, not noised.
+
+    Returns ``(latent_frames * rows_per_frame, C * prod(patch))`` float32 rows, frame-major.
+    """
+    latent = encode_video_latent(video_vae, frames, sample=sample)
+    rows = patchify_video_latents(latent, patch_size)
     mx.eval(rows)
     return rows
 

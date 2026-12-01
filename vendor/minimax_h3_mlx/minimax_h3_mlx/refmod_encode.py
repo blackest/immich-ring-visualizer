@@ -161,7 +161,11 @@ def encode_reference_rows(video_vae, refs, patch_size: tuple[int, int, int]):
     """
     rows, geoms = [], []
     for ref in refs:
-        if ref.kind == "image":
+        packed = getattr(ref, "latent", None)
+        if packed is not None:  # a RefPack: already encoded, only packed into rows here
+            rows.append(patchify_video_latents(mx.array(packed), patch_size))
+            geoms.append(RefGeometry(ref.kind, int(packed.shape[2]), int(packed.shape[3]), int(packed.shape[4])))
+        elif ref.kind == "image":
             latent = encode_images(video_vae, [ref.image], ref.image.width, ref.image.height, sample=True)
             rows.append(patchify_video_latents(mx.array(latent), patch_size))
             geoms.append(RefGeometry("image", 1, ref.image.height // LATENT_RATIO, ref.image.width // LATENT_RATIO))

@@ -400,11 +400,13 @@ def media_mode_errors(args, parser) -> str:
     if args.chain_context_frames < 0 or args.chain_context_frames % CONTEXT_FRAME_STEP:
         parser.error(f"--chain-context-frames must be a multiple of {CONTEXT_FRAME_STEP} (0 = off)")
     keyframes = list(args.keyframe or [])
-    if args.refmod or args.ref2va_reference:
+    if args.refmod or args.ref2va_reference or getattr(args, "ref2va_pack", None):
         from minimax_h3_mlx.refmod_io import parse_spec
 
         clash = [flag for flag, value in (
             ("--refmod with --ref2va-reference", args.refmod and args.ref2va_reference),
+            ("--refmod with --ref2va-pack", args.refmod and getattr(args, "ref2va_pack", None)),
+            ("--ref2va-reference with --ref2va-pack", args.ref2va_reference and getattr(args, "ref2va_pack", None)),
             ("--first-frame", args.first_frame), ("--last-frame", args.last_frame),
             ("--keyframe", keyframes), ("--extend-from", args.extend_from),
             ("--video-to-audio", args.video_to_audio),
@@ -416,6 +418,9 @@ def media_mode_errors(args, parser) -> str:
         for path in args.ref2va_reference or []:
             if not Path(path).is_file():
                 parser.error(f"--ref2va-reference file does not exist: {path}")
+        for path in getattr(args, "ref2va_pack", None) or []:
+            if not Path(path).is_file():
+                parser.error(f"--ref2va-pack file does not exist: {path}")
         for spec in args.refmod or []:
             try:
                 path, _ = parse_spec(spec)
@@ -460,7 +465,7 @@ def media_mode_errors(args, parser) -> str:
                      "for an end target, not --first-frame/--keyframe")
     if args.extend_from is not None and args.audio_drive is not None:
         parser.error("--extend-from and --audio-drive do not compose (yet); extend, then lip-sync")
-    extra = media or args.last_frame is not None or keyframes or args.chain_context_frames or args.refmod or args.ref2va_reference
+    extra = media or args.last_frame is not None or keyframes or args.chain_context_frames or args.refmod or args.ref2va_reference or getattr(args, "ref2va_pack", None)
     if extra:
         for flag, value in (("--draft-fps", args.draft_fps), ("--playback-fps", args.playback_fps),
                             ("--draft-seconds", args.draft_seconds),
@@ -483,7 +488,7 @@ def media_mode_errors(args, parser) -> str:
             parser.error(f"--keyframe image does not exist: {path}")
     if args.refmod:
         return "refmod"
-    if args.ref2va_reference:
+    if args.ref2va_reference or getattr(args, "ref2va_pack", None):
         return "reference"
     if args.video_to_audio is not None:
         return "video_to_audio"
@@ -994,7 +999,13 @@ def render_window(
         cond = WindowConditioning(keyframes=[(keyframe, "first")] if keyframe is not None else [])
     keyframes = [image for image, _ in cond.keyframes] or None
     reference_paths = getattr(args, "ref2va_reference", None)
-    references = load_references(reference_paths, args.width, args.height, frames, args.ref2va_reference_size) if reference_paths else None
+    pack_paths = getattr(args, "ref2va_pack", None)
+    if pack_paths:
+        from minimax_h3_mlx.refpack_io import load_pack_references
+
+        references = load_pack_references(pack_paths, args.width, args.height, frames, args.ref2va_reference_size)
+    else:
+        references = load_references(reference_paths, args.width, args.height, frames, args.ref2va_reference_size) if reference_paths else None
     keyframe_anchors = tuple(anchor for _, anchor in cond.keyframes)
     # The vision tower sees the keyframes first (their "<Picture n>" numbering is what the
     # alignment line names), then the reference images, labelled after them.
@@ -1060,7 +1071,9 @@ def render_window(
             )
             if references:
                 embeds, text_tags = encoder.encode(prompt, references=[
-                    (ref.kind, ref.image if ref.kind == "image" else sample_text_blocks(ref.frames)) for ref in references
+                    (ref.kind, ref.image if ref.kind == "image" else
+                                  (ref.text_blocks if getattr(ref, "text_blocks", None) is not None
+                                   else sample_text_blocks(ref.frames))) for ref in references
                 ])
             else:
                 embeds, text_tags = encoder.encode(prompt, vision_images or None)
@@ -1299,7 +1312,9 @@ def render_window(
     ref_geoms = None
     if references:
         with record.phase(f"{label}reference_encode"):
-            reference_vae = load_encode_vae(args)  # encoder only under --stream-vae-decoder, like the keyframe paths
+            # A RefPack is already encoded: when every reference is one, no VAE is loaded at all.
+            all_packed = all(getattr(r, "latent", None) is not None for r in references)
+            reference_vae = None if all_packed else load_encode_vae(args)  # encoder only under --stream-vae-decoder, like the keyframe paths
             condition_rows, ref_geoms = encode_reference_rows(reference_vae, references, patch)
             mx.eval(condition_rows)
         del reference_vae
@@ -2043,6 +2058,15 @@ def main() -> int:
         help="Ref2VA reference picture or clip, encoded straight from the file and shown to the text "
         "encoder as <Picture N> / <Video N>. A clip's soundtrack is not used yet. Repeatable; order is meaning. Needs a Ref2VA --dit; composes with no other media "
         "flag and no chaining.",
+    )
+    parser.add_argument(
+        "--ref2va-pack",
+        action="append",
+        default=None,
+        metavar="PACK",
+        help="Ref2VA reference from a saved RefPack (scripts/make_refpack.py): the picture or clip was encoded "
+        "once when the pack was made, so no VAE runs for it here. Repeatable; order is meaning; the rows are "
+        "identical to --ref2va-reference on the same file. Does not mix with --ref2va-reference.",
     )
     parser.add_argument(
         "--ref2va-reference-size",

@@ -36,7 +36,7 @@ def write_pack(path, meta, tensors=True):
     lat, size = meta["latent"], meta["size"]
     header = {"__metadata__": {fmt.META_KEY: json.dumps(meta)}}
     if tensors:
-        header["latent"] = {"dtype": "F16", "shape": [1, lat["c"], lat["t"], lat["h"], lat["w"]], "data_offsets": [0, 0]}
+        header["latent"] = {"dtype": "F32", "shape": [1, lat["c"], lat["t"], lat["h"], lat["w"]], "data_offsets": [0, 0]}
         header["vision"] = {"dtype": "U8", "shape": [meta["vision_frames"], size["height"], size["width"], 3],
                             "data_offsets": [0, 0]}
     raw = json.dumps(header).encode()
