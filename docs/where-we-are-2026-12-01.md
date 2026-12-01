@@ -55,6 +55,17 @@ tests.test_xxx`); the vendored suite is `vendor/minimax_h3_mlx/run_tests.sh`.
 `zz_test_char` (picture, character) and `zz_test_dance` (clip, motion), both with packs at 640x384. The user said
 KEEP them. Old comparison jobs in `exportsNG/_h3gen`: `89377df06628` (the 121-frame bug), `01c04493eba2` (cancelled).
 
+## Known-quantity test: BExplains' own sample files
+
+His repo `BExplains/RefmodsVsRefpacks-Performance` (MIT) ships the sources: `Burgundy Fashion Model Turnaround Sheet.png`
+(a 1672x941 five-view sheet) and `Dance_Charleston-Portrait-1080p.mp4` (portrait 1080x1920, 2.25 s). They are in the
+library as `bex_burgundy_model` (character) and `bex_charleston_dance` (motion), with packs. Nobody has published
+saved packs or bundles (checked all four BExplains repos and this machine), so there is nothing to import.
+Renders, seed 7, 768x448, Fast, Low memory, prompt "<Character 1> dances like <Motion 1>.": plain `5fa03c7f504e`
+(619 s), hybrid `eaa2d508a93d` (616 s). Both keep the identity and outfit. The HYBRID leaks garbled caption text
+(from the sheet's FRONT VIEW / SIDE VIEW labels) at the bottom of the frame; the plain one does not. Hybrid motion
+calmer, plain more energetic with one pink streak. Not measured: dance match. Use a cropped single view, not the sheet.
+
 ## Open items (none started)
 
 1. Clip leaks (set and camera): NOT reproduced with packs. Jobs `d965b02359ae` (plain) and `451dd909cfa0` (hybrid),
