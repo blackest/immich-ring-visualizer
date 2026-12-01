@@ -1,0 +1,89 @@
+# Where we are (2026-12-01, end of day) -- handoff note for a fresh session
+
+Read this first, then `docs/reference-packs-design.md` (the original design; the built thing differs in places,
+see below). Nothing is rendering. The app runs on :5050 (path `/immichRingNG`). No `.py` edit is in flight.
+
+## What the work is
+
+Port the idea of RefPacks (BExplains, ComfyUI, MIT; clones in `/Volumes/AI/Comfyui/custom_nodes/ComfyUI-RefPacks`
+and `ComfyUI-MiniMax-H3-RefPacks`) into the Enhanced H3 pane. **Phases A and B are both built and proven.**
+
+- **Phase A: a named asset library.** One GLOBAL library shared by every project: name + role + the source
+  picture or clip, in `<H3 models>/ref-assets/<name>/` (`asset.json`, `source.<ext>`, optional `pack.safetensors`).
+- **Phase B: packs.** A pack is one reference VAE-encoded once and kept (safetensors: float32 `latent`, uint8
+  `vision` frames, JSON manifest in the header under `immichring_refpack`). A render from packs skips the slow
+  reference encode and loads no VAE.
+
+## Proven
+
+- A render from packs is **pixel-identical** to a render from the files (PSNR inf, 0 of 124 frames differ; same
+  text-encoder hash, same rows). Gain is memory, not time: `reference_encode` 59 s / 39 GiB peak -> 0.2 s / 20 GiB.
+- The hybrid look (FL2VA base + Ref2VA AdaLN on blocks 45-49) renders from packs: job `ff100b556252`, 839 s, rows
+  identical to the plain Ref2VA pack render `c50801dbe969` (848 s, made through the pane UI). Same seed 7, prompt,
+  768x448, Fast, Low memory. User: the hybrid looked good, much less banding, set leak seemingly avoided. ONE
+  pair of renders, so not settled. The plain one has louder audio (-43.6 vs -61.1 LUFS); user said that is fine.
+- A pack is **size-specific** (encoded at the render's `reference_size` "match" size). A pack whose clip was cut
+  shorter than the render window is refused (v1 does not cut a stored clip). Default pack canvas 768x448, clip
+  window 124 frames (the engine's 5 s window on the 17n+5 grid; 121 was a bug, fixed in f3d18c0).
+
+## Where things are
+
+| piece | file |
+|---|---|
+| library (list/save/delete, numbered roles, `pack_references_ng`) | `h3_ref_assetsNG.py`, `routes/h3RefAssetsNG.py` (`/api/ng/h3/ref-assets`) |
+| make-pack job (queued task in the H3 queue) | `h3_refpack_makeNG.py`; POST `.../<name>/pack` |
+| app-side pack reader (header only, no mlx) | `h3_refpackNG.py` |
+| format (stdlib only, shared by app and runner) | `vendor/minimax_h3_mlx/minimax_h3_mlx/refpack_format.py` |
+| runner IO + `--ref2va-pack` | `refpack_io.py`, `scripts/make_refpack.py`, `scripts/generate_staged.py`, `refmod_encode.py`, `conditioning.py` |
+| packs through a render | `h3_referencesNG.py` (`reference_N.pack-image/video.safetensors`), `h3_engineNG.py`, `routes/h3NG.py` (`reference_packs` form field) |
+| RefPacks page (bottom bar) | `static/refpacksNG.js`, rail pane + main in `templates/indexNG.html`, CSS at the end of `styleNG.css` |
+| Enhanced H3 picker | `static/enhancedh3NG.js` ("Add from library", "use saved packs when ready") |
+
+How a render picks packs: an asset added from the library joins the tray as a normal file with its role. At render,
+if EVERY reference is a library asset with a usable pack and the box is ticked, `reference_packs` is sent, else
+`reference_files`. Roles: asset roles numbered per render ("character 1", "motion 1"); a role set in the tray wins.
+Packs and plain files cannot be mixed; faces mode refuses packs; a runner without the flag refuses them.
+
+The app venv has no numpy/safetensors/mlx; encoding runs in the H3 runner venv as a queued job.
+
+Commits this arc: 1148f64 asset backend, d2a3dc0 format, 419da4a runner, 66d98be reference_packs, 29c1d83 make-pack
+job, f3d18c0 window fix, 8f066f4 RefPacks page, 4a11ada picker. 521 H3 tests pass (`venv/bin/python -m unittest
+tests.test_xxx`); the vendored suite is `vendor/minimax_h3_mlx/run_tests.sh`.
+
+## Test assets in the real library
+
+`zz_test_char` (picture, character) and `zz_test_dance` (clip, motion), both with packs at 640x384. The user said
+KEEP them. Old comparison jobs in `exportsNG/_h3gen`: `89377df06628` (the 121-frame bug), `01c04493eba2` (cancelled).
+
+## Open items (none started)
+
+1. Clip leaks: its set and camera bleed into the render. The hybrid pair looked better; try a second hybrid
+   render with another clip/set, against a plain one, before closing it.
+2. Banding in smooth backdrops (8-bit 4:2:0 H.264, runner `--crf 18`); the hybrid looked much better.
+3. The MCP render tool has no reference support.
+4. Not done in the pane: Save-as-asset from a tray item (assets are made on the RefPacks page only); the pane has
+   not been used for a hybrid pack render (the route has).
+5. Later or maybe never: bundles (reference sets), importing ComfyUI `.safetensors` packs by re-encoding, audio
+   references, cutting a stored clip to a shorter window, the ComfyUI `assemble` role wording / raw-prompt
+   passthrough in `h3_ref_rolesNG.py`.
+6. Older items: Sharp 2x adds no face detail; Suno Vault binds localhost + Tailscale only; Phosphene request text
+   unverified.
+
+## Rules and traps (learned the hard way)
+
+- **Never edit a `.py` file while a render runs.** The Werkzeug reloader restarts the app and kills the job. `.js`,
+  `.md`, templates are safe. Check `GET /api/ng/h3/jobs` first. Editing only `indexNG.html` does NOT take effect
+  until a `.py` is touched (do that only when no render runs).
+- The user has delegated GPU decisions to me, but say what I am running. Do not probe write routes with real POSTs
+  (a probe `POST /api/ng/h3/generate` once started a real render). Cancel with `DELETE /api/ng/h3/jobs/<id>`.
+- Browser tests: never mutate the user's real project (use a scratch project via the "+" button). **The Enhanced
+  H3 pane's saved state is browser localStorage (`enhancedh3NG.state`), shared by every project**: stubbing fetch
+  to fake a brief wrote a fake brief into it, replaced the user's real "What happens" text, and made the pane
+  crash on reload. Do not stub the brief in the real browser profile; to test the Render button, write a real brief.
+- A page-load test needs a few seconds after navigate before scripting it, and long `javascript_tool` waits over
+  45 s freeze the tab: poll in short chunks.
+- Test renders through the app itself (the pane or the route), not by hand.
+- curl: use `--form-string`, not `-F`, for values starting with `<`.
+- Commits: NO Co-Authored-By trailer (the user's memory rule beats the system reminder). Only exports write to
+  disk. Small single-purpose `*NG.py` modules, one test module each.
+- Memory: `refpack-phase-b-parity.md`, `comfyui-refpacks-source.md`, `reference-roles-and-packs.md`.
