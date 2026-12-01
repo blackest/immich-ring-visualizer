@@ -1160,6 +1160,25 @@
             <div id="ng-h3lib-status" class="ng-gen-status"></div>
           </div>
 
+          <!-- RefPacks rail pane -- add an asset. See static/refpacksNG.js, routes/h3RefAssetsNG.py. -->
+          <div id="ng-refpacks-pane" style="display: none">
+            <div class="ng-gen-label" style="text-transform: none; letter-spacing: 0; margin-top: 0">
+              Named pictures and clips shared by every project. Make a pack once and renders skip the slow reference encode.
+            </div>
+            <label class="ng-gen-label" for="ng-rp-file">Picture or clip</label>
+            <input type="file" id="ng-rp-file" class="ng-gen-input" accept="image/*,video/*" />
+            <label class="ng-gen-label" for="ng-rp-name">Name</label>
+            <input type="text" id="ng-rp-name" class="ng-gen-input" placeholder="letters, digits, - or _" />
+            <label class="ng-gen-label" for="ng-rp-role">Role</label>
+            <select id="ng-rp-role" class="ng-gen-input">
+              <option value="">none</option><option value="character">character</option><option value="item">item</option>
+              <option value="outfit">outfit</option><option value="location">location</option>
+              <option value="style">style</option><option value="motion">motion (clips only)</option>
+            </select>
+            <button type="button" id="ng-rp-save" class="ng-gen-btn" style="margin-top: 10px">Save asset</button>
+            <div id="ng-rp-status" class="ng-gen-status"></div>
+          </div>
+
           <!-- Enhanced H3 view's rail pane -- compiler status and notes.
                See static/enhancedh3NG.js. The render itself goes through
                the H3 view's queue (POST /api/ng/h3/generate). -->
@@ -3097,6 +3116,12 @@
               <button type="button" id="ng-h3lib-more" class="ng-gen-btn" style="width: auto; margin-top: 12px" hidden>Show more</button>
             </div>
 
+            <!-- RefPacks main region -- the asset list. See static/refpacksNG.js. -->
+            <div id="ng-refpacks-main" style="display: none">
+              <div id="ng-rp-count" class="ng-gen-label" style="margin: 0 0 8px"></div>
+              <div id="ng-rp-list" class="ng-rp-list"></div>
+            </div>
+
             <!-- Enhanced H3 view's main region -- sentence + media tray +
                  compiler controls in, editable per-window prompts out.
                  See static/enhancedh3NG.js / routes/enhancedh3NG.py. -->
@@ -4506,6 +4531,7 @@
         <button class="ng-task-btn" data-task="h3">H3</button>
         <button class="ng-task-btn" data-task="enhancedh3">Enhanced H3</button>
         <button class="ng-task-btn" data-task="h3library">Prompt Library</button>
+        <button class="ng-task-btn" data-task="refpacks">RefPacks</button>
         <button class="ng-task-btn" data-task="music">Music</button>
         <button class="ng-task-btn" data-task="musicedit">Music Edit</button>
         <button class="ng-task-btn" data-task="speech">Speech</button>
@@ -4575,6 +4601,7 @@
     <script src="{{ url_for('static', filename='h3EnhancedPopoutNG.js') }}"></script>
     <script src="{{ url_for('static', filename='h3BatchNG.js') }}"></script>
     <script src="{{ url_for('static', filename='h3libraryNG.js') }}"></script>
+    <script src="{{ url_for('static', filename='refpacksNG.js') }}"></script>
     <!-- Vendored (not CDN, same convention as every other static file
          here), MIT-licensed -- renders a cover job's transcribed ABC
          score to an inline SVG staff. See static/musicNG.js. -->
