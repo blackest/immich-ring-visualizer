@@ -25,7 +25,7 @@
     ["pane", "main", "status", "intent", "tray", "file", "refnote", "seconds", "shots", "aspect",
       "creativity", "director", "effort", "seed", "line", "speaker", "language", "delivery",
       "silent", "cont", "improv", "write", "writer", "msg", "result", "summary", "diag", "windows", "change", "refine",
-      "quality", "speed", "render", "stop", "hybrid", "lowmem", "refmod-on", "refmod-block", "refmod-note", "refmod-rows", "refmod-add", "renderstatus", "progress", "video", "extend", "extendnote", "rerolls", "upscale", "sharp", "finish", "keepfaces"
+      "quality", "speed", "render", "stop", "hybrid", "lowmem", "refmod-on", "refmod-block", "refmod-note", "refmod-rows", "refmod-add", "renderstatus", "progress", "video", "extend", "extendnote", "rerolls", "upscale", "sharp", "finish", "keepfaces", "assetpick", "assetadd", "usepacks"
     ].forEach(function (k) { els[k] = $("ng-enhancedh3-" + k); });
   }
 
@@ -279,7 +279,7 @@
   }
 
   function refRolesSet(refs) {
-    return refs.some(function (it) { return !!it.refRole; });
+    return refs.some(function (it) { return !!it.refRole || !!it.assetRole; });
   }
 
   // Pictures that are not a first, last or timed frame, then the clips, are references for the
@@ -305,6 +305,65 @@
             ? " With reference roles set, the prompt is sent in MiniMax's reference format; your text may name them as <Character 1>, <Outfit 1> and so on."
             : ""))
       : (items.audio.length ? "Sound files only shape the brief's wording for now." : "");
+  }
+
+  // ---- the global reference library (h3_ref_assetsNG.py): an asset joins the tray as an ordinary file, with
+  // its role and, when it has a usable pack, the pack name; the render sends the packs if every reference has one.
+  var libraryAssets = [];
+  var EXT_OF = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4",
+    "video/quicktime": ".mov", "video/webm": ".webm" };
+
+  function loadAssets() {
+    if (!els.assetpick) return;
+    fetch("/api/ng/h3/ref-assets").then(function (r) { return r.json(); }).then(function (j) {
+      libraryAssets = (j.assets || []).filter(function (a) { return a.ok; });
+      var keep = els.assetpick.value;
+      els.assetpick.textContent = "";
+      var first = document.createElement("option");
+      first.value = ""; first.textContent = libraryAssets.length ? "Library: pick an asset" : "Library: no assets yet";
+      els.assetpick.appendChild(first);
+      libraryAssets.forEach(function (a) {
+        var o = document.createElement("option");
+        o.value = a.name;
+        o.textContent = a.name + " (" + a.kind + (a.role ? ", " + a.role : "") + (a.pack && a.pack.ok ? ", pack" : "") + ")";
+        els.assetpick.appendChild(o);
+      });
+      els.assetpick.value = keep;
+    }).catch(function () {});
+  }
+
+  function addAsset() {
+    var name = els.assetpick.value;
+    var a = libraryAssets.filter(function (x) { return x.name === name; })[0];
+    if (!a) { setMsg("Pick an asset from the library first."); return; }
+    var kind = a.kind;
+    if (items[kind].length >= limit(kind)) { setMsg("The tray is full for " + (kind === "image" ? "pictures" : "clips") + "."); return; }
+    if (items[kind].some(function (it) { return it.asset === name; })) { setMsg(name + " is already in the tray."); return; }
+    fetch("/api/ng/h3/ref-assets/" + encodeURIComponent(name) + "/file").then(function (r) {
+      if (!r.ok) throw new Error("could not read " + name + " from the library");
+      return r.blob();
+    }).then(function (blob) {
+      var file = new File([blob], name + (EXT_OF[blob.type] || (kind === "video" ? ".mp4" : ".png")), { type: blob.type });
+      var role = kind === "image" ? (items.image.length || items.video.length ? "subject" : "frame_anchor_first") : "subject";
+      items[kind].push({ file: file, url: URL.createObjectURL(file), role: role, note: "", auto: false,
+        asset: name, assetRole: a.role || "", pack: !!(a.pack && a.pack.ok) });
+      // A reference from the library is a reference, not a start frame.
+      if (kind === "image") items.image[items.image.length - 1].role = "subject";
+      setMsg("");
+      renderTray();
+    }).catch(function (e) { setMsg(e.message); });
+  }
+
+  // The role for each reference when the user set none: an asset's own role, numbered per render
+  // ("character 1", "character 2", "outfit 1"). A role set in the tray wins.
+  function effectiveRefRoles(refs) {
+    var seen = {};
+    return refs.map(function (it) {
+      if (it.refRole) return it.refRole;
+      if (!it.assetRole) return "";
+      seen[it.assetRole] = (seen[it.assetRole] || 0) + 1;
+      return it.assetRole + " " + seen[it.assetRole];
+    });
   }
 
   function wireTray() {
@@ -640,9 +699,11 @@
         setRender("References cannot be mixed with a first, last or timed frame picture. Change the role of those pictures (the portrait to be swapped in should be a subject), or remove them.");
         return;
       }
-      refs.forEach(function (it) { form.append("reference_files", it.file, it.file.name); });
+      var usePacks = !!(els.usepacks && els.usepacks.checked) && refs.every(function (it) { return it.asset && it.pack; });
+      if (usePacks) refs.forEach(function (it) { form.append("reference_packs", it.asset); });
+      else refs.forEach(function (it) { form.append("reference_files", it.file, it.file.name); });
       // One role per file, in the same order, only when any is set (none = exactly the old render).
-      if (refRolesSet(refs)) refs.forEach(function (it) { form.append("reference_roles", it.refRole || ""); });
+      if (refRolesSet(refs)) effectiveRefRoles(refs).forEach(function (r) { form.append("reference_roles", r); });
       form.append("model", "h3ref");
       if (els.hybrid && els.hybrid.value) form.append("adaln_blocks", els.hybrid.value);
     }
@@ -824,6 +885,9 @@
     if (lastDone && window.EnhancedH3RerollNG) window.EnhancedH3RerollNG.show(lastDone);
     updateExtend();
     wireTray();
+    if (els.assetadd) els.assetadd.onclick = addAsset;
+    if (els.assetpick) els.assetpick.addEventListener("mousedown", loadAssets);  // new assets show up without a reload
+    loadAssets();
     loadOptions();
     renderTray();
   }
