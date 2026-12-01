@@ -57,8 +57,11 @@ KEEP them. Old comparison jobs in `exportsNG/_h3gen`: `89377df06628` (the 121-fr
 
 ## Open items (none started)
 
-1. Clip leaks: its set and camera bleed into the render. The hybrid pair looked better; try a second hybrid
-   render with another clip/set, against a plain one, before closing it.
+1. Clip leaks (set and camera): NOT reproduced with packs. Jobs `d965b02359ae` (plain) and `451dd909cfa0` (hybrid),
+   prompt "<Character 1> dances like <Motion 1>." with no set named, seed 7: both invented a castle set from the
+   knight's armour, no softboxes or wooden floor from the dance clip, close-up framing, not the clip's wide shot.
+   So the hybrid is NOT what avoids the leak. One clip, one seed: not proof it is gone; the earlier leaks came from
+   a different prompt, cause not shown.
 2. Banding in smooth backdrops (8-bit 4:2:0 H.264, runner `--crf 18`); the hybrid looked much better.
 3. The MCP render tool has no reference support.
 4. Not done in the pane: Save-as-asset from a tray item (assets are made on the RefPacks page only); the pane has
