@@ -320,8 +320,18 @@
     return pictures.concat(items.video);
   }
 
+  // The Clean (hybrid) look is the default whenever references are in the tray (measured: same memory and time as
+  // Standard, less banding, calmer motion); a choice made in the dropdown is kept.
+  var hybridTouched = false;
+  function syncHybridDefault(refCount) {
+    if (!els.hybrid || hybridTouched || els.hybrid.disabled) return;
+    var want = refCount > 0 && !keepFaces() ? "45-49" : "";
+    if (els.hybrid.value !== want) els.hybrid.value = want;
+  }
+
   function updateRefNote() {
     var refs = referenceItems().length;
+    syncHybridDefault(refs);
     if (keepFaces()) {
       els.refnote.textContent = refs
         ? "Pictures here are kept in every window of the clip (the first-frame model, up to 3). They are not sent to the brief writer, so describe the people in your text. Clips are not supported in this mode."
@@ -917,6 +927,7 @@
     updateExtend();
     wireTray();
     if (els.assetadd) els.assetadd.onclick = addAsset;
+    if (els.hybrid) els.hybrid.addEventListener("change", function () { hybridTouched = true; });
     if (els.assetpick) els.assetpick.addEventListener("mousedown", loadAssets);  // new assets show up without a reload
     loadAssets();
     loadOptions();
