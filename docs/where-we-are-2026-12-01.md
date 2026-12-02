@@ -66,6 +66,11 @@ Renders, seed 7, 768x448, Fast, Low memory, prompt "<Character 1> dances like <M
 (from the sheet's FRONT VIEW / SIDE VIEW labels) at the bottom of the frame; the plain one does not. Hybrid motion
 calmer, plain more energetic with one pink streak. Not measured: dance match. Use a cropped single view, not the sheet.
 
+Follow-up: `bex_burgundy_front` (a 300x855 front-view crop of the sheet, pack 288x864) + the dance clip, hybrid,
+same seed/prompt/settings = `cbfd5103157e`: the caption text is GONE and no sleeve streak; identity holds; faint
+backdrop rings remain. So: crop a single view out of a turnaround sheet before using it as a reference. The pane now
+defaults the look to Clean (hybrid) while references are in the tray (d1eea45).
+
 ## Memory: hybrid vs plain (measured)
 
 Same packs, seed, prompt, 768x448, Fast. Low memory OFF (`ac3dd2cc6916` plain, `9c243daa5e3d` hybrid): identical peaks
