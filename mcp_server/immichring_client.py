@@ -34,7 +34,8 @@ def _multipart(fields: dict, files: list) -> tuple:
     boundary = uuid.uuid4().hex
     out = []
     for key, value in fields.items():
-        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode())
+        for one in (value if isinstance(value, (list, tuple)) else [value]):   # a list repeats the field
+            out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{one}\r\n'.encode())
     for key, path in files:
         name = os.path.basename(path)
         kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
@@ -112,10 +113,42 @@ def compile_brief(intent: str, seconds: float = 5.2) -> dict:
     return {"windows": windows, "note": out.get("note"), "seconds": seconds}
 
 
+def list_references() -> dict:
+    """The saved reference library: name, kind (image/clip), role, and whether a pack is ready to render from."""
+    out = []
+    for e in _call("GET", "/api/ng/h3/ref-assets").get("assets", []):
+        if not e.get("ok"):
+            continue
+        pack = e.get("pack") or {}
+        out.append({"name": e["name"], "kind": e["kind"], "role": e.get("role") or "",
+                    "pack_ready": bool(pack.get("ok")), "pack_size": f"{pack['width']}x{pack['height']}" if pack.get("ok") else ""})
+    return {"references": out}
+
+
+def _check_references(names) -> list:
+    """Library names -> the same names, or a sentence naming what is wrong and what exists."""
+    names = [str(n).strip() for n in (names or []) if str(n).strip()]
+    known = {r["name"]: r for r in list_references()["references"]}
+    for n in names:
+        if n not in known:
+            raise ImmichringError(f"No saved reference called {n!r}. Saved: {', '.join(known) or 'none'}.")
+        if not known[n]["pack_ready"]:
+            raise ImmichringError(f"{n} has no pack yet. Make its pack on the RefPacks page first.")
+    return names
+
+
 def render_video(windows=None, prompt: str = None, seconds: float = 5.0, quality: str = "draft",
-                 first_frame: str = None) -> dict:
-    """Queue a Hailuo H3 clip. Defaults: the quantized model, the 'Fast' speed adapter, draft size."""
+                 first_frame: str = None, references=None, look: str = "clean") -> dict:
+    """Queue a Hailuo H3 clip. Defaults: the quantized model, the 'Fast' speed adapter, draft size.
+    `references`: names of saved library assets (made packs) -> a Ref2VA clip, one 5 s window."""
     windows = _window_texts(windows)
+    refs = _check_references(references)
+    if refs:
+        if len(windows) > 1 or first_frame:
+            raise ImmichringError("References work on one 5-second clip: give a single 'prompt' and no first_frame.")
+        if look not in ("clean", "standard"):
+            raise ImmichringError("look must be 'clean' (default) or 'standard'.")
+        prompt, windows = (windows[0] if windows else prompt), []
     if len(windows) == 1:           # the app only chains from two windows up
         prompt, windows = windows[0], []
     if not windows and not str(prompt or "").strip():
@@ -123,6 +156,10 @@ def render_video(windows=None, prompt: str = None, seconds: float = 5.0, quality
     if quality not in H3_QUALITIES:
         raise ImmichringError(f"quality must be one of {', '.join(H3_QUALITIES)}.")
     fields = {"model": "h3q8", "quality": quality, "tristep": "1", "duration_s": seconds}
+    if refs:
+        fields.update(model="h3ref", reference_packs=refs)
+        if look == "clean":
+            fields["adaln_blocks"] = "45-49"
     if windows:
         fields["chain_prompts"] = json.dumps(windows)
         fields["duration_s"] = 5.0 * len(windows) if seconds == 5.0 else seconds

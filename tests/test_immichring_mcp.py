@@ -65,6 +65,12 @@ class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
         SEEN.append(("GET", self.path, b""))
         p = self.path
+        if p == "/api/ng/h3/ref-assets":
+            return self._send(200, {"assets": [
+                {"name": "hero", "ok": True, "kind": "image", "role": "character", "pack": {"ok": True, "width": 288, "height": 864}},
+                {"name": "dance", "ok": True, "kind": "video", "role": "motion", "pack": {"ok": True, "width": 448, "height": 768}},
+                {"name": "raw", "ok": True, "kind": "image", "role": "", "pack": None},
+                {"name": "broken", "ok": False, "kind": "", "role": "", "pack": None}]})
         if p == "/api/ng/h3/jobs/abc123":
             return self._send(200, {"job_id": "abc123", "status": "completed", "prompt": "a hill", "error": None})
         if p == "/api/ng/h3/jobs/bad":
@@ -143,9 +149,9 @@ class StubbedCase(unittest.TestCase):
 
 
 class ToolLayerTests(StubbedCase):
-    def test_eight_tools_with_schemas(self):
+    def test_nine_tools_with_schemas(self):
         names = [t["name"] for t in mcp._tool_list()]
-        self.assertEqual(names, ["compile_brief", "render_video", "make_image", "make_song", "make_speech",
+        self.assertEqual(names, ["compile_brief", "render_video", "list_references", "make_image", "make_song", "make_speech",
                                  "job_status", "fetch", "recent_jobs"])
         self.assertTrue(all("run" not in t and t["inputSchema"]["type"] == "object" for t in mcp._tool_list()))
 
@@ -154,7 +160,7 @@ class ToolLayerTests(StubbedCase):
         self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual(init["result"]["serverInfo"]["name"], "immichring")
         self.assertIsNone(mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-        self.assertEqual(len(mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]), 8)
+        self.assertEqual(len(mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]), 9)
         self.assertEqual(mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})["error"]["code"], -32601)
 
     def test_missing_and_unknown_arguments_are_sentences(self):
@@ -209,6 +215,42 @@ class RenderTests(StubbedCase):
         err, text = run("render_video", {"prompt": "x", "first_frame": str(self.tmp / "gone.png")})
         self.assertTrue(err)
         self.assertIn("No picture at", text)
+
+
+class ReferenceTests(StubbedCase):
+    def test_list_shows_usable_assets_and_whether_a_pack_is_ready(self):
+        err, out = run("list_references", {})
+        self.assertFalse(err)
+        self.assertEqual([(r["name"], r["pack_ready"]) for r in out["references"]],
+                         [("hero", True), ("dance", True), ("raw", False)])
+
+    def test_references_send_packs_in_order_with_the_h3ref_model_and_clean_look(self):
+        err, out = run("render_video", {"prompt": "<Character 1> dances like <Motion 1>.", "references": ["hero", "dance"]})
+        self.assertFalse(err)
+        body = SEEN[-1][2].decode()
+        self.assertIn('name="model"\r\n\r\nh3ref', body)
+        self.assertLess(body.index('name="reference_packs"\r\n\r\nhero'), body.index('name="reference_packs"\r\n\r\ndance'))
+        self.assertIn('name="adaln_blocks"\r\n\r\n45-49', body)
+        self.assertNotIn("reference_files", body)
+
+    def test_standard_look_sends_no_adaln_and_no_references_keeps_h3q8(self):
+        run("render_video", {"prompt": "p", "references": ["hero"], "look": "standard"})
+        self.assertNotIn("adaln_blocks", SEEN[-1][2].decode())
+        run("render_video", {"prompt": "p"})
+        body = SEEN[-1][2].decode()
+        self.assertIn("h3q8", body)
+        self.assertNotIn("reference_packs", body)
+
+    def test_unknown_or_packless_references_and_chains_are_refused_before_anything_is_sent(self):
+        SEEN.clear()
+        err, text = run("render_video", {"prompt": "p", "references": ["nobody"]})
+        self.assertTrue(err)
+        self.assertIn("hero", text)
+        err, text = run("render_video", {"prompt": "p", "references": ["raw"]})
+        self.assertIn("no pack yet", text)
+        err, text = run("render_video", {"windows": ["a", "b"], "references": ["hero"]})
+        self.assertIn("one 5-second clip", text)
+        self.assertFalse([s for s in SEEN if s[0] == "POST"])
 
 
 class ImageTests(StubbedCase):

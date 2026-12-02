@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""immichring MCP server: eight tools for an agent, over newline JSON-RPC on stdio.
+"""immichring MCP server: nine tools for an agent, over newline JSON-RPC on stdio.
 
     IMMICHRING_URL=http://192.168.3.54:5050 python3 immichring_mcp.py
 
@@ -36,16 +36,27 @@ TOOLS = [
      "description": ("Start a Hailuo H3 video. Give 'windows' from compile_brief, or just a 'prompt' for a single "
                      "5-second clip. Length is 5 seconds per window; there is no seconds argument. Defaults: draft "
                      "quality, Fast. Returns a job_id like 'h3:abc'; the video is not ready yet. Use job_status to "
-                     "wait, then fetch."),
+                     "wait, then fetch. With 'references' (names from list_references) the clip is made from saved "
+                     "character/outfit pictures or a motion clip: one 5-second clip, a single 'prompt' that names them "
+                     "like '<Character 1> dances like <Motion 1>.' (numbered in the order given, per role)."),
      "inputSchema": _schema({"windows": {"type": "array", "items": {"type": "string"},
                                          "description": "Prompts from compile_brief, in order."},
                              "prompt": {"type": "string", "description": "A single prompt, if no windows."},
                              "quality": {"type": "string", "enum": list(api.H3_QUALITIES),
                                          "description": "Default 'draft'. 'high' is much slower."},
                              "first_frame": {"type": "string",
-                                             "description": "Optional full path of a picture to start from."}}),
+                                             "description": "Optional full path of a picture to start from."},
+                             "references": {"type": "array", "items": {"type": "string"},
+                                            "description": "Saved reference names from list_references, all with a pack ready."},
+                             "look": {"type": "string", "enum": ["clean", "standard"],
+                                      "description": "With references: 'clean' (default, less banding) or 'standard'."}}),
      "run": lambda a: api.render_video(a.get("windows"), a.get("prompt"), 5.0, a.get("quality", "draft"),
-                                       a.get("first_frame"))},
+                                       a.get("first_frame"), a.get("references"), a.get("look", "clean"))},
+    {"name": "list_references",
+     "description": ("The saved reference library for render_video: character/outfit pictures and motion clips, each "
+                     "with a role and whether its pack is ready. Only ready ones can be used."),
+     "inputSchema": _schema({}),
+     "run": lambda a: api.list_references()},
     {"name": "make_image",
      "description": ("Start a Klein picture from a prompt. Optionally 1 to 3 reference pictures (full paths): the "
                      "first is the subject, then the location, then anything extra. Returns a job_id like 'klein:k1'."),

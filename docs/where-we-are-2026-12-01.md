@@ -86,7 +86,7 @@ look choice (user prefers it). Low memory costs almost no time here and cuts pea
    So the hybrid is NOT what avoids the leak. One clip, one seed: not proof it is gone; the earlier leaks came from
    a different prompt, cause not shown.
 2. Banding in smooth backdrops (8-bit 4:2:0 H.264, runner `--crf 18`); the hybrid looked much better.
-3. The MCP render tool has no reference support.
+3. MCP: `render_video` takes `references` (saved names, packs ready) + `look` (clean default / standard), and a new `list_references` tool (9 tools now; tests in test_immichring_mcp). One 5 s clip only. Not run live through a render; Rachel's copy on the m1mini needs re-syncing to get it.
 4. Pane: each tray picture/clip has a "Save to library" box (name + button; the base role carries over). The pane
    has not been used for a hybrid pack render (the route has; the plain one was run through the pane).
 5. Later or maybe never: bundles (reference sets), importing ComfyUI `.safetensors` packs by re-encoding, audio
