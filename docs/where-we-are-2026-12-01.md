@@ -66,6 +66,13 @@ Renders, seed 7, 768x448, Fast, Low memory, prompt "<Character 1> dances like <M
 (from the sheet's FRONT VIEW / SIDE VIEW labels) at the bottom of the frame; the plain one does not. Hybrid motion
 calmer, plain more energetic with one pink streak. Not measured: dance match. Use a cropped single view, not the sheet.
 
+## Memory: hybrid vs plain (measured)
+
+Same packs, seed, prompt, 768x448, Fast. Low memory OFF (`ac3dd2cc6916` plain, `9c243daa5e3d` hybrid): identical peaks
+(text encode 27.3 GiB, load 20.0, denoise 23.9, decode 7.2) and 644 s each. Low memory ON (`5fa03c7f504e`, `eaa2d508a93d`):
+denoise peak 5.4 vs 5.3 GiB, 619 s vs 616 s. So the hybrid gives NO memory benefit (both load a ~20 GiB Q8); it is a
+look choice (user prefers it). Low memory costs almost no time here and cuts peaks 24-27 -> ~5 GiB.
+
 ## Open items (none started)
 
 1. Clip leaks (set and camera): NOT reproduced with packs. Jobs `d965b02359ae` (plain) and `451dd909cfa0` (hybrid),
