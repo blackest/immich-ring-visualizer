@@ -113,3 +113,22 @@ look choice (user prefers it). Low memory costs almost no time here and cuts pea
 - Commits: NO Co-Authored-By trailer (the user's memory rule beats the system reminder). Only exports write to
   disk. Small single-purpose `*NG.py` modules, one test module each.
 - Memory: `refpack-phase-b-parity.md`, `comfyui-refpacks-source.md`, `reference-roles-and-packs.md`.
+
+## Phosphene side (2026-12-02/03)
+
+- Phosphene checkout `/Volumes/AI/Pinkio/api/phosphene.git` is on **v5.0.105** (106 is out: Pro-button change only, no Remake fix;
+  not applied). Local changes: the 3-line LAN patch in `mlx_ltx_panel.py` plus a Remake status patch in `panel/routes_remake.py`.
+  Update recipe: stash, `git merge --ff-only <tag>`, stash pop, `~/bin/phosphene-relink.sh`. When a release carries the upstream
+  fix, DROP the `routes_remake.py` change (`git checkout panel/routes_remake.py`) before merging, do not re-apply it.
+- **Bug:** Remake's `GET /remake/status` was registered as a GET but had the POST signature, so every call raised TypeError and
+  the Remake screen could not show whether the adapter was installed. Reported as mrbizarro/Phosphene#143 (patch attached);
+  he confirmed and says it ships in a later release, with a static signature test. The Mac app has the same bug.
+- Remake needs the H3 engine clone at its pin: run `scripts/pinokio/h3_checkout.sh` (pin = `H3_PIN_SHA`, 2601037) in the Pinokio
+  checkout's `minimax-h3-mlx/`. Adapter `viggle_remake_swap_r128_phosphene.safetensors` (1.89 GB) downloads from the panel.
+  immichRing uses its own `vendor/minimax_h3_mlx`, so none of this touches it.
+- **Remake vs Ref2VA, one clip, one seed:** dance clip `bex_charleston_dance` + `bex_burgundy_front`, Remake High, job
+  `j-1a238557e51-001`, 2691 s, 480x832, 5.2 s. Remake: motion follows the source performance, plain grey backdrop, no set leak,
+  outfit right, but the figure is small and the face soft; ~45 min. Our hybrid `cbfd5103157e`: big face, smile, strong identity,
+  motion imitates the style (not a copy), ~10 min at draft. Remake = this exact performance on a new person; Ref2VA = this person
+  dancing in that style. Not measured: pose match against the source.
+- Never kill or restart the user's Phosphene panel (:8198) without asking.
