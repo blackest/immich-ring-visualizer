@@ -42,7 +42,7 @@
   var slots = SLOTS.map(function () { return { file: null, from: null, url: null }; });
   var pollTimer = null;
   var loraList = [];
-  var histLimit = 30, histQuery = "", searchTimer = null;
+  var HIST_PAGE = 10, histLimit = HIST_PAGE, histQuery = "", searchTimer = null;
   var out = { file: null, from: null, url: null, img: null };
 
   function el(tag, cls, text) {
@@ -733,14 +733,14 @@
     els.histSearch = el("input", "ng-gen-input"); els.histSearch.type = "search"; els.histSearch.placeholder = "Search prompts, models and settings";
     els.histSearch.addEventListener("input", function () {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(function () { histQuery = els.histSearch.value; histLimit = 30; loadJobs(); }, 300);
+      searchTimer = setTimeout(function () { histQuery = els.histSearch.value; histLimit = HIST_PAGE; loadJobs(); }, 300);
     });
     els.histInfo = el("span", "ng-gen-status");
     hist.appendChild(els.histSearch); hist.appendChild(els.histInfo);
     host.appendChild(hist);
     els.gallery = el("div", "ng-klein-gallery");
     host.appendChild(els.gallery);
-    els.histMore = button("Show more", function () { histLimit += 30; loadJobs(); });
+    els.histMore = button("Show more", function () { histLimit += HIST_PAGE; loadJobs(); });
     host.appendChild(els.histMore);
     drawSlots();
     updateHint();
