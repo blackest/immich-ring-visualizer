@@ -64,6 +64,20 @@ is a modest cleanliness gain that would pay off only for chains much longer than
 measure it. Render a 4-window chain, then look at colour drift (mean/contrast per window) and the high-frequency audio level
 per window, to see whether there is any drift to fix. If there is none, drop the idea.
 
+## Measured, no GPU (2026-12-04)
+
+The drift measurement turned out not to need a render: two existing 6-window chains with every window saved separately
+(`exportsNG/_h3gen/7872f1c32d9b`, `7e12b7561168`, same settings, 768x448 Fast Low memory). Per window, from ffmpeg: mean
+luma, saturation, an edge-strength proxy for sharpness, overall audio RMS and the level above 8 kHz.
+
+- No monotonic trend in any of them down the six windows. Luma 69/75/62/64/69/75, edge 16/17/13/18/10/11 (first chain);
+  audio >8 kHz -88/-88/-71/-92/-82/-82 dB and -84/-76/-76/-73/-72/-78 dB. The audio RMS is flat.
+- Caveat: each window has its own prompt, so the content changes, which moves these numbers more than drift would. A
+  compounding loss ("photocopy of a photocopy") would still show as a slide, and there is none, over 6 windows against our
+  usual 2 to 3.
+- So there is no measured problem for a latent carry to fix. Decision: shelved. Revisit only if long chains (well past 15 s)
+  become a use and drift shows up there.
+
 ## The other three videos in the same video (Beyond Frame AI, 2026-12-03)
 
 - pi-H3 (Lakonik): 2/4-step adapters, first-frame and first+last-frame only, H3 community licence (excludes EU/UK/KR/US).
