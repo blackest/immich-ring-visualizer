@@ -69,11 +69,32 @@ def test_fit_checks_say_why():
                 assert word in str(e), e
         clip, _, _ = make(d, "video", frames=107, name="clip")
         assert load_pack_references([clip], 768, 448, 121)
-        try:
-            load_pack_references([clip], 768, 448, 56)   # window of 56 allows a 56-frame reference at most
-            raise SystemExit("should have refused")
-        except ValueError as e:
-            assert "longer than" in str(e), e
+        cut = load_pack_references([clip], 768, 448, 56)[0]   # a window of 56 reads the leading 56 frames
+        assert cut.latent.shape[2] == fmt.latent_frames_for_clip(56)
+
+
+def test_a_stored_clip_longer_than_the_window_is_cut_to_its_leading_window():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        rng = np.random.default_rng(3)
+        frames = 124                                          # a 5.2 s clip stored whole
+        t = fmt.latent_frames_for_clip(frames)
+        lat = rng.standard_normal((1, 24, t, 24, 40)).astype(np.float32)
+        vis = rng.integers(0, 255, (10, 384, 640, 3), dtype=np.uint8)
+        blocks = [{"t": float(i), "frames": [2 * i, 2 * i + 1]} for i in range(5)]   # one block per second
+        meta = build_manifest(name="long", kind="video", role="motion", source_name="s.mp4", source_size=(640, 384),
+                              size=(640, 384), latent_shape=lat.shape, frame_count=frames, text_blocks=blocks,
+                              vision_frames=10, encode_args={"num_frames": 124})
+        path = save_pack(d / "long.safetensors", meta, lat, vis)
+        whole = load_pack_references([path], 768, 448, 124)[0]
+        assert whole.latent.shape[2] == t and len(whole.text_blocks) == 5
+        np.testing.assert_array_equal(whole.latent, lat)
+        short = load_pack_references([path], 768, 448, 73)[0]       # a 73-frame window (3.04 s)
+        n = fmt.latent_frames_for_clip(73)
+        assert short.latent.shape == (1, 24, n, 24, 40)
+        np.testing.assert_array_equal(short.latent, lat[:, :, :n])  # the LEADING steps, untouched
+        assert [b[0] for b in short.text_blocks] == [0.0, 1.0, 2.0, 3.0]   # blocks starting before 73/24 s
+        np.testing.assert_array_equal(short.text_blocks[3][1], vis[6])
 
 
 def test_a_clip_cut_shorter_than_the_window_is_refused_but_a_short_clip_is_not():

@@ -27,7 +27,8 @@
       role: $("ng-rp-role"), save: $("ng-rp-save"), status: $("ng-rp-status"), count: $("ng-rp-count"),
       list: $("ng-rp-list"), bname: $("ng-rp-bundle-name"), bpick: $("ng-rp-bundle-pick"),
       bsave: $("ng-rp-bundle-save"), bstatus: $("ng-rp-bundle-status"), bhead: $("ng-rp-bundles-head"),
-      blist: $("ng-rp-bundles")
+      blist: $("ng-rp-bundles"), ifile: $("ng-rp-import-file"), iimport: $("ng-rp-import"),
+      istatus: $("ng-rp-import-status")
     };
   }
   function say(text) { if (els.status) els.status.textContent = text || ""; }
@@ -151,6 +152,27 @@
     }).then(function (x) { bsay(x.r.ok ? "deleted bundle " + name : errText(x.r, x.j)); loadBundles(); });
   }
 
+  function importComfy() {
+    var f = els.ifile.files && els.ifile.files[0];
+    if (!f) { els.istatus.textContent = "choose a ComfyUI RefPack file first"; return; }
+    var fd = new FormData();
+    fd.append("file", f);
+    fd.append("prefix", f.name.replace(/\.safetensors$/i, "").replace(/[^A-Za-z0-9_-]+/g, "_"));
+    els.iimport.disabled = true; els.istatus.textContent = "importing...";
+    fetch(API + "/import-comfy", { method: "POST", body: fd }).then(function (r) {
+      return r.json().then(function (j) { return { r: r, j: j }; });
+    }).then(function (x) {
+      els.iimport.disabled = false;
+      if (!x.r.ok) { els.istatus.textContent = errText(x.r, x.j); return; }
+      var bits = [];
+      if (x.j.imported.length) bits.push("imported " + x.j.imported.map(function (a) { return a.name; }).join(", ") + ". Make their packs from the list.");
+      x.j.skipped.forEach(function (s) { bits.push("skipped " + s.name + ": " + s.why + "."); });
+      els.istatus.textContent = bits.join(" ") || "nothing to import in that file";
+      els.ifile.value = "";
+      load();
+    }).catch(function (e) { els.iimport.disabled = false; els.istatus.textContent = e.message; });
+  }
+
   function makePack(name) {
     working[name] = "making the pack...";
     load();
@@ -208,6 +230,7 @@
     inited = true;
     els.save.addEventListener("click", save);
     els.bsave.addEventListener("click", saveBundle);
+    els.iimport.addEventListener("click", importComfy);
   }
 
   function sync(active) {

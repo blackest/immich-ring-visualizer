@@ -37,3 +37,40 @@ Plan from the user: do items 1-5 of "what's left", test renders allowed.
 - Earlier "second Add from library click was dropped" finding: most likely the page shifted as the tray grew under the automated
   click, not an app bug. The add path is now a guarded chain either way.
 - Not done: bundles are not yet reachable from the MCP render_video tool (it takes asset names; a bundle is just a list of them).
+
+## Item 5: a stored clip longer than the window is cut -- DONE
+- `refpack_io.load_pack(path, ref_frames)` + `load_pack_references` now apply `fmt.window_plan`: a clip pack longer than the render's
+  reference window is cut to its leading window (first latent steps; text-encoder blocks that start inside the window). The old
+  "longer than this window" refusal is gone. Still refused: a pack that was CUT SHORTER than the window when it was made.
+- A cut is a valid sample, not the same noise draw a fresh encode of the cut clip would give (posterior mean is exact, sampling is not).
+- Tests: vendor/minimax_h3_mlx/tests/test_refpack_io.py (new cut test; the old "refuses longer" test now expects a cut). Run with
+  the H3 venv python: `PYTHONPATH=. <h3 venv>/bin/python tests/test_refpack_io.py`.
+- Real render: asset zz_test_longdance (zz_test_dance looped to 10.3 s / 248 frames; scratch file ~/refpack-work/zz_longdance.mp4), pack made
+  through the app with num_frames=248 -> 243 frames, 22.9 MB. Pane render (Add from library: zz_test_char + zz_test_longdance, hybrid, Fast,
+  Low memory, seed 7, 768x448): job 91dfe0e14cab, reference_encode 0.001 s, denoise 745 s, peak 6.2 GiB, 124 frames / 5.17 s, identity +
+  outfit hold, grey studio, dance motion present (frames checked by eye, ~/refpack-work/frames/91dfe0e14cab.png). Not compared to a
+  files render, so "same as a fresh cut" is not claimed.
+- zz_test_longdance is left in the library (22.9 MB pack); delete it from the RefPacks page if not wanted.
+- The pane's "Make pack" button uses the render window (124 frames), so an in-app pack is never longer than the window. A long pack
+  needs POST .../<name>/pack with num_frames (up to 361). No UI field for it yet.
+
+## Item 4: import from ComfyUI packs -- DONE for pictures, clips cannot be imported
+- `h3_refpack_comfyNG.py` (stdlib + Pillow; reads the safetensors header and the one vision tensor per image entry by offset; never loads
+  latents). Route POST `/api/ng/h3/ref-assets/import-comfy` (multipart file, optional prefix); RefPacks rail has "Import pictures".
+- What is recoverable: the PICTURE of an image entry (its vision frame at the size it was encoded) -> a normal asset with the entry's role;
+  make our own pack from it. NOT recoverable: a clip (a ComfyUI pack keeps only ~2 fps text-encoder frames, not the clip) -> skipped with
+  "add the original clip as an asset". Audio and unknown entries skipped. ComfyUI latents are never used (different runtime).
+- Tests: 8 (hand-built safetensors in the layout of ComfyUI-RefPacks/storage.py: F32/F16/U8, skips, bad files, truncation, route). Live: a
+  synthetic pack posted to the running server imported its picture (role item, 2x2) and skipped its clip; the test asset was deleted.
+- NOT verified against a REAL ComfyUI-written file: none exists on this machine (BExplains published none; checked 2026-12-01). Reader follows
+  storage.py by reading, so the first real file may need a fix (vision dtype/layout are the likely spots).
+
+## Item 3: audio references -- NOT BUILT, on purpose
+- Evidence: GUIDE.md item 8: a scratch audio-RefMod prototype gave "a suggestive but unproven pitch transfer", and the pack author says voice
+  transfer is not validated. refmod_io.py refuses audio RefMods with "voice transfer is unreliable". The model's packing layer
+  (ref2va_packing.py) does accept audio reference rows, but the runner has no audio-reference encode path, and the pack format has no audio tensor
+  (the design note's "packer is ready for audio" was wrong: refpack_format.py holds only a latent and vision frames).
+- Voices already have a working route here: Speech (Qwen3-TTS voice clones) + Talk (--audio-drive lip sync). An audio reference would duplicate
+  that with a result that is not validated.
+- If wanted later, the honest first step is an experiment, not a feature: encode one voice clip with the audio VAE, pack it as an audio row
+  next to a character, render twice (with / without), and measure pitch/timbre against the clip. Only if that shows transfer is a pack kind worth adding.

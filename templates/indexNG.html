@@ -1187,6 +1187,13 @@
             <div id="ng-rp-bundle-pick" class="ng-rp-bundle-pick"></div>
             <button type="button" id="ng-rp-bundle-save" class="ng-gen-btn" style="margin-top: 10px">Save bundle</button>
             <div id="ng-rp-bundle-status" class="ng-gen-status"></div>
+
+            <div class="ng-gen-label" style="text-transform: none; letter-spacing: 0; margin-top: 18px">
+              Import a ComfyUI RefPack (.safetensors): its pictures become assets (make our own pack from them). Clips are skipped: a ComfyUI pack does not keep the clip.
+            </div>
+            <input type="file" id="ng-rp-import-file" class="ng-gen-input" accept=".safetensors" />
+            <button type="button" id="ng-rp-import" class="ng-gen-btn" style="margin-top: 10px">Import pictures</button>
+            <div id="ng-rp-import-status" class="ng-gen-status"></div>
           </div>
 
           <!-- Enhanced H3 view's rail pane -- compiler status and notes.

@@ -68,7 +68,10 @@ def save_pack(path, meta: dict, latent: np.ndarray, vision: np.ndarray) -> Path:
     return path
 
 
-def load_pack(path) -> PackReference:
+def load_pack(path, ref_frames: int | None = None) -> PackReference:
+    """Read a pack. `ref_frames` (a 17n+5 count, the render window's reference length) cuts a stored clip that is
+    longer than that to its leading frames: the first latent steps and the text-encoder blocks that start inside
+    the window (fmt.window_plan). A picture, or a clip no longer than the window, is read whole."""
     from PIL import Image
 
     meta, _ = fmt.read_header(path)
@@ -76,17 +79,23 @@ def load_pack(path) -> PackReference:
     latent = np.array(arrays["latent"], dtype=np.float32)
     vision = np.array(arrays["vision"], dtype=np.uint8)
     size = (meta["size"]["width"], meta["size"]["height"])
+    blocks_meta = meta["text_blocks"]
+    if ref_frames is not None and meta["kind"] == "video":
+        plan = fmt.window_plan(meta, ref_frames)
+        if plan["cut"]:
+            latent = np.ascontiguousarray(latent[:, :, :plan["latent_t"]])
+            blocks_meta = [blocks_meta[i] for i in plan["text_blocks"]]
     common = dict(latent=latent, name=meta["name"], role=meta.get("role", ""), pixel_size=size)
     if meta["kind"] == "image":
         return PackReference("image", image=Image.fromarray(vision[0]), **common)
-    blocks = [(b["t"], vision[b["frames"][0]], vision[b["frames"][1]]) for b in meta["text_blocks"]]
+    blocks = [(b["t"], vision[b["frames"][0]], vision[b["frames"][1]]) for b in blocks_meta]
     return PackReference("video", text_blocks=blocks, **common)
 
 
 def load_pack_references(paths, width: int, height: int, num_frames: int, size: str = "match") -> list:
     """`--ref2va-pack` files -> references, in order, after checking each fits THIS render: it must have been
-    encoded at the size a render of this canvas would give its source, and a clip must not be longer than the
-    window's reference cut (cutting a stored longer clip is not supported yet)."""
+    encoded at the size a render of this canvas would give its source. A clip longer than the window is cut to
+    its leading window; one cut SHORTER than the window when the pack was made is refused."""
     from .refmod_encode import trim_reference_frames
 
     out = []
@@ -102,9 +111,7 @@ def load_pack_references(paths, width: int, height: int, num_frames: int, size: 
                 and meta["frame_count"] == trim_reference_frames(cap)):
             raise ValueError(f"{Path(path).name}: the clip was cut at {cap} frames when the pack was made, but this "
                              f"window reads {num_frames}; make the pack again for this render")
-        if meta["kind"] == "video" and meta["frame_count"] > trim_reference_frames(num_frames):
-            raise ValueError(f"{Path(path).name}: the clip is {meta['frame_count']} frames, longer than this "
-                             f"window's reference ({trim_reference_frames(num_frames)}); make the pack again "
-                             "with a shorter window")
-        out.append(load_pack(path))
+        # a stored clip longer than the window is cut to its leading window (a valid sample, not the same
+        # noise draw a fresh encode of the cut clip would give; the posterior mean is exact)
+        out.append(load_pack(path, trim_reference_frames(num_frames)))
     return out

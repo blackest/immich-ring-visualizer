@@ -4,10 +4,14 @@ GET list, GET <name>/file (the source, for thumbnails and for filling the tray),
 name, role, file), DELETE <name>. Names resolve through the listing only.
 """
 
+import os
+import tempfile
+
 from flask import Blueprint, jsonify, request, send_file
 
 import h3_ref_assetsNG as assets
 import h3_ref_bundlesNG as bundles
+import h3_refpack_comfyNG as comfy
 import h3_refpack_makeNG as pack_make
 
 h3RefAssetsNG_bp = Blueprint("h3RefAssetsNG", __name__)
@@ -86,3 +90,43 @@ def ref_bundles_delete_ng(name):
     if not bundles.delete_bundle_ng(name):
         return jsonify({"error": f"no bundle named {name}"}), 404
     return jsonify({"deleted": name})
+
+
+# ---- import a ComfyUI RefPack (h3_refpack_comfyNG.py): recovers the pictures, skips clips/audio with a reason ----
+
+@h3RefAssetsNG_bp.route("/api/ng/h3/ref-assets/import-comfy", methods=["POST"])
+def ref_assets_import_comfy_ng():
+    upload = request.files.get("file")
+    if upload is None:
+        return jsonify({"error": "attach the ComfyUI RefPack as the 'file' field"}), 400
+    fd, tmp = tempfile.mkstemp(suffix=".safetensors")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            while True:
+                chunk = upload.stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+        info = comfy.inspect_ng(tmp)
+        if not info["ok"]:
+            return jsonify({"error": info["reason"]}), 400
+        prefix = (request.form.get("prefix") or "").strip()
+        imported, skipped = [], [{"name": e["name"], "why": e["why"]} for e in info["entries"] if not e["importable"]]
+        try:
+            pics = comfy.extract_pictures_ng(tmp, prefix)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        for pic in pics:
+            try:
+                entry = assets.save_asset_ng(pic["name"], pic["role"], pic["png"], pic["name"] + ".png",
+                                             "imported from a ComfyUI RefPack")
+                imported.append({"name": entry["name"], "role": entry["role"],
+                                 "size": f"{pic['width']}x{pic['height']}"})
+            except ValueError as e:
+                skipped.append({"name": pic["name"], "why": str(e)})
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    return jsonify({"imported": imported, "skipped": skipped}), (201 if imported else 200)
