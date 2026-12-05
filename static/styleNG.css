@@ -3832,3 +3832,5 @@ textarea.ng-gen-input.ng-textarea-expanded {
 .ng-rp-name { font-weight: 600; }
 .ng-rp-meta { font-size: 0.8571rem; color: var(--ng-text-dim); margin-top: 2px; }
 .ng-rp-actions { display: flex; gap: 6px; flex: none; }
+.ng-rp-bundle-pick { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; padding: 6px 8px; background: var(--ng-panel-raised); border: 1px solid var(--ng-border); border-radius: 8px; }
+.ng-rp-bundle-opt { font-size: 0.9286rem; color: var(--ng-text); cursor: pointer; }

@@ -25,10 +25,13 @@
     els = {
       pane: $("ng-refpacks-pane"), main: $("ng-refpacks-main"), file: $("ng-rp-file"), name: $("ng-rp-name"),
       role: $("ng-rp-role"), save: $("ng-rp-save"), status: $("ng-rp-status"), count: $("ng-rp-count"),
-      list: $("ng-rp-list")
+      list: $("ng-rp-list"), bname: $("ng-rp-bundle-name"), bpick: $("ng-rp-bundle-pick"),
+      bsave: $("ng-rp-bundle-save"), bstatus: $("ng-rp-bundle-status"), bhead: $("ng-rp-bundles-head"),
+      blist: $("ng-rp-bundles")
     };
   }
   function say(text) { if (els.status) els.status.textContent = text || ""; }
+  function bsay(text) { if (els.bstatus) els.bstatus.textContent = text || ""; }
   function errText(r, j) { return (j && j.error) || ("request failed (" + r.status + ")"); }
 
   function packLine(a) {
@@ -76,8 +79,76 @@
       els.count.textContent = list.length + (list.length === 1 ? " asset" : " assets");
       els.list.innerHTML = "";
       list.forEach(function (a) { els.list.appendChild(row(a)); });
+      fillBundlePick(list);
       loadedOnce = true;
+      return loadBundles();
     }).catch(function (e) { say("could not load the library: " + e.message); });
+  }
+
+  // ---- bundles (routes/h3RefAssetsNG.py /api/ng/h3/ref-bundles): a named list of asset names ----
+  var BAPI = "/api/ng/h3/ref-bundles";
+
+  function fillBundlePick(list) {
+    var ticked = {};
+    els.bpick.querySelectorAll("input:checked").forEach(function (c) { ticked[c.value] = true; });
+    els.bpick.innerHTML = "";
+    list.filter(function (a) { return a.ok; }).forEach(function (a) {
+      var lab = node("label", "ng-rp-bundle-opt");
+      var cb = document.createElement("input");
+      cb.type = "checkbox"; cb.value = a.name; cb.checked = !!ticked[a.name];
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(" " + a.name + " (" + a.kind + (a.role ? ", " + a.role : "") + ")"));
+      els.bpick.appendChild(lab);
+    });
+  }
+
+  function bundleRow(b) {
+    var r = node("div", "ng-rp-row");
+    var info = node("div", "ng-rp-info");
+    info.appendChild(node("div", "ng-rp-name", b.name));
+    info.appendChild(node("div", "ng-rp-meta", b.ok ? b.assets.join(", ") : "unusable: " + b.reason));
+    if (b.ok) info.appendChild(node("div", "ng-rp-meta", b.kinds.image + (b.kinds.image === 1 ? " picture, " : " pictures, ") + b.kinds.video + (b.kinds.video === 1 ? " clip" : " clips")));
+    r.appendChild(info);
+    var acts = node("div", "ng-rp-actions");
+    var del = node("button", "ng-gen-btn", "Delete");
+    del.type = "button"; del.style.width = "auto";
+    del.addEventListener("click", function () { removeBundle(b.name); });
+    acts.appendChild(del);
+    r.appendChild(acts);
+    return r;
+  }
+
+  function loadBundles() {
+    return fetch(BAPI).then(function (r) { return r.json(); }).then(function (j) {
+      var list = j.bundles || [];
+      els.bhead.hidden = !list.length;
+      els.blist.innerHTML = "";
+      list.forEach(function (b) { els.blist.appendChild(bundleRow(b)); });
+    }).catch(function (e) { bsay("could not load bundles: " + e.message); });
+  }
+
+  function saveBundle() {
+    var names = [];
+    els.bpick.querySelectorAll("input:checked").forEach(function (c) { names.push(c.value); });
+    els.bsave.disabled = true; bsay("saving...");
+    fetch(BAPI, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: els.bname.value.trim(), assets: names }) }).then(function (r) {
+      return r.json().then(function (j) { return { r: r, j: j }; });
+    }).then(function (x) {
+      els.bsave.disabled = false;
+      if (!x.r.ok) { bsay(errText(x.r, x.j)); return; }
+      bsay("saved bundle " + x.j.name + ". Pick it in the Enhanced H3 library menu.");
+      els.bname.value = "";
+      els.bpick.querySelectorAll("input:checked").forEach(function (c) { c.checked = false; });
+      loadBundles();
+    }).catch(function (e) { els.bsave.disabled = false; bsay(e.message); });
+  }
+
+  function removeBundle(name) {
+    if (!window.confirm("Delete the bundle " + name + "? The assets in it are kept.")) return;
+    fetch(BAPI + "/" + encodeURIComponent(name), { method: "DELETE" }).then(function (r) {
+      return r.json().then(function (j) { return { r: r, j: j }; });
+    }).then(function (x) { bsay(x.r.ok ? "deleted bundle " + name : errText(x.r, x.j)); loadBundles(); });
   }
 
   function makePack(name) {
@@ -136,6 +207,7 @@
     if (inited) return;
     inited = true;
     els.save.addEventListener("click", save);
+    els.bsave.addEventListener("click", saveBundle);
   }
 
   function sync(active) {

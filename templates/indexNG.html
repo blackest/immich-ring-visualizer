@@ -1177,6 +1177,16 @@
             </select>
             <button type="button" id="ng-rp-save" class="ng-gen-btn" style="margin-top: 10px">Save asset</button>
             <div id="ng-rp-status" class="ng-gen-status"></div>
+
+            <div class="ng-gen-label" style="text-transform: none; letter-spacing: 0; margin-top: 18px">
+              Bundle: several assets saved as one, so a character, a place and a motion clip are added to the tray together.
+            </div>
+            <label class="ng-gen-label" for="ng-rp-bundle-name">Bundle name</label>
+            <input type="text" id="ng-rp-bundle-name" class="ng-gen-input" placeholder="letters, digits, - or _" />
+            <div class="ng-gen-label">Assets in it</div>
+            <div id="ng-rp-bundle-pick" class="ng-rp-bundle-pick"></div>
+            <button type="button" id="ng-rp-bundle-save" class="ng-gen-btn" style="margin-top: 10px">Save bundle</button>
+            <div id="ng-rp-bundle-status" class="ng-gen-status"></div>
           </div>
 
           <!-- Enhanced H3 view's rail pane -- compiler status and notes.
@@ -3120,6 +3130,8 @@
             <div id="ng-refpacks-main" style="display: none">
               <div id="ng-rp-count" class="ng-gen-label" style="margin: 0 0 8px"></div>
               <div id="ng-rp-list" class="ng-rp-list"></div>
+              <div id="ng-rp-bundles-head" class="ng-gen-label" style="margin: 18px 0 8px" hidden>Bundles</div>
+              <div id="ng-rp-bundles" class="ng-rp-list"></div>
             </div>
 
             <!-- Enhanced H3 view's main region -- sentence + media tray +

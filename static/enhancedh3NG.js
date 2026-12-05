@@ -354,10 +354,17 @@
   var EXT_OF = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4",
     "video/quicktime": ".mov", "video/webm": ".webm" };
 
+  var libraryBundles = [];
+
   function loadAssets() {
     if (!els.assetpick) return;
+    var bundlesP = fetch("/api/ng/h3/ref-bundles").then(function (r) { return r.json(); })
+      .then(function (j) { return j.bundles || []; }).catch(function () { return []; });
     fetch("/api/ng/h3/ref-assets").then(function (r) { return r.json(); }).then(function (j) {
-      libraryAssets = (j.assets || []).filter(function (a) { return a.ok; });
+      return bundlesP.then(function (bundles) { return { assets: j.assets || [], bundles: bundles }; });
+    }).then(function (j) {
+      libraryAssets = j.assets.filter(function (a) { return a.ok; });
+      libraryBundles = j.bundles.filter(function (b) { return b.ok; });
       var keep = els.assetpick.value;
       els.assetpick.textContent = "";
       var first = document.createElement("option");
@@ -369,18 +376,30 @@
         o.textContent = a.name + " (" + a.kind + (a.role ? ", " + a.role : "") + (a.pack && a.pack.ok ? ", pack" : "") + ")";
         els.assetpick.appendChild(o);
       });
+      if (libraryBundles.length) {
+        var grp = document.createElement("optgroup");
+        grp.label = "Bundles";
+        libraryBundles.forEach(function (b) {
+          var o = document.createElement("option");
+          o.value = "bundle:" + b.name;
+          o.textContent = b.name + " (bundle, " + b.assets.length + " assets)";
+          grp.appendChild(o);
+        });
+        els.assetpick.appendChild(grp);
+      }
       els.assetpick.value = keep;
     }).catch(function () {});
   }
 
-  function addAsset() {
-    var name = els.assetpick.value;
+  // One asset into the tray. Resolves to "" when added, or a sentence saying why not (never rejects), so a
+  // bundle can add its assets one after another and report what it skipped.
+  function addOneAsset(name) {
     var a = libraryAssets.filter(function (x) { return x.name === name; })[0];
-    if (!a) { setMsg("Pick an asset from the library first."); return; }
+    if (!a) return Promise.resolve(name + " is not in the library any more.");
     var kind = a.kind;
-    if (items[kind].length >= limit(kind)) { setMsg("The tray is full for " + (kind === "image" ? "pictures" : "clips") + "."); return; }
-    if (items[kind].some(function (it) { return it.asset === name; })) { setMsg(name + " is already in the tray."); return; }
-    fetch("/api/ng/h3/ref-assets/" + encodeURIComponent(name) + "/file").then(function (r) {
+    if (items[kind].length >= limit(kind)) return Promise.resolve("The tray is full for " + (kind === "image" ? "pictures" : "clips") + " (" + name + " not added).");
+    if (items[kind].some(function (it) { return it.asset === name; })) return Promise.resolve(name + " is already in the tray.");
+    return fetch("/api/ng/h3/ref-assets/" + encodeURIComponent(name) + "/file").then(function (r) {
       if (!r.ok) throw new Error("could not read " + name + " from the library");
       return r.blob();
     }).then(function (blob) {
@@ -390,9 +409,32 @@
         asset: name, assetRole: a.role || "", pack: !!(a.pack && a.pack.ok) });
       // A reference from the library is a reference, not a start frame.
       if (kind === "image") items.image[items.image.length - 1].role = "subject";
-      setMsg("");
       renderTray();
-    }).catch(function (e) { setMsg(e.message); });
+      return "";
+    }).catch(function (e) { return e.message; });
+  }
+
+  var adding = false;  // one library add at a time: a second click while one is running is not silently lost
+  function addAsset() {
+    var value = els.assetpick.value;
+    if (!value) { setMsg("Pick an asset or bundle from the library first."); return; }
+    if (adding) { setMsg("Still adding the last pick - click again in a moment."); return; }
+    var names;
+    if (value.indexOf("bundle:") === 0) {
+      var b = libraryBundles.filter(function (x) { return "bundle:" + x.name === value; })[0];
+      if (!b) { setMsg("That bundle is not in the library any more."); return; }
+      names = b.assets.slice();
+    } else {
+      names = [value];
+    }
+    adding = true; setMsg("");
+    var notes = [];
+    names.reduce(function (chain, n) {
+      return chain.then(function () { return addOneAsset(n).then(function (m) { if (m) notes.push(m); }); });
+    }, Promise.resolve()).then(function () {
+      adding = false;
+      setMsg(notes.join(" "));
+    });
   }
 
   // The role for each reference when the user set none: an asset's own role, numbered per render

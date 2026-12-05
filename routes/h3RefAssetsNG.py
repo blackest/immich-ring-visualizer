@@ -7,6 +7,7 @@ name, role, file), DELETE <name>. Names resolve through the listing only.
 from flask import Blueprint, jsonify, request, send_file
 
 import h3_ref_assetsNG as assets
+import h3_ref_bundlesNG as bundles
 import h3_refpack_makeNG as pack_make
 
 h3RefAssetsNG_bp = Blueprint("h3RefAssetsNG", __name__)
@@ -61,3 +62,27 @@ def ref_assets_make_pack_ng(name):
         return jsonify({"error": str(e)}), 400
     return jsonify({"job_id": job.job_id}), 202
 
+
+
+# ---- bundles: a named, ordered list of asset names (h3_ref_bundlesNG.py) ----
+
+@h3RefAssetsNG_bp.route("/api/ng/h3/ref-bundles", methods=["GET"])
+def ref_bundles_list_ng():
+    return jsonify({"bundles": bundles.list_bundles_ng()})
+
+
+@h3RefAssetsNG_bp.route("/api/ng/h3/ref-bundles", methods=["POST"])
+def ref_bundles_save_ng():
+    body = request.get_json(silent=True) or {}
+    try:
+        entry = bundles.save_bundle_ng(body.get("name"), body.get("assets"), body.get("description", ""))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify(entry), 201
+
+
+@h3RefAssetsNG_bp.route("/api/ng/h3/ref-bundles/<name>", methods=["DELETE"])
+def ref_bundles_delete_ng(name):
+    if not bundles.delete_bundle_ng(name):
+        return jsonify({"error": f"no bundle named {name}"}), 404
+    return jsonify({"deleted": name})
